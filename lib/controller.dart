@@ -222,7 +222,8 @@ class NasController extends ChangeNotifier {
         await Future.delayed(const Duration(seconds: 5));
       }
       if (status == null) result = 'It did not wake up in ${wakeLimit.inMinutes} minutes.';
-    } on SocketException {
+    } on Exception {
+      // No network, or a MAC address that is not one.
       result = 'The wake signal could not be sent.';
     }
     _finish(turn, result: result);
