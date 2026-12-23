@@ -1,0 +1,65 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+/// What the setup leaves on the device.
+class Setup {
+  /// The private key of this device, in OpenSSH format.
+  final String key;
+  final String? address;
+
+  /// Fingerprint of the NAS the owner accepted.
+  final String? hostKey;
+
+  /// Learned from the NAS, for the wake signal.
+  final String? mac;
+
+  const Setup({required this.key, this.address, this.hostKey, this.mac});
+
+  Setup copyWith({String? address, String? hostKey, String? mac}) => Setup(
+      key: key, address: address ?? this.address, hostKey: hostKey ?? this.hostKey, mac: mac ?? this.mac);
+
+  bool get complete => address != null && hostKey != null;
+}
+
+abstract interface class SetupStore {
+  Future<Setup?> read();
+  Future<void> write(Setup s);
+  Future<void> delete();
+}
+
+/// The secure storage of the system: Keystore on Android, keyring on Linux.
+///
+/// A storage that cannot be read throws. It must never look like an empty one,
+/// or a new key would replace the one the NAS knows.
+class SecureStore implements SetupStore {
+  static const _entry = 'setup';
+  final _storage = const FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false));
+
+  @override
+  Future<Setup?> read() async {
+    final text = await _storage.read(key: _entry);
+    if (text == null) return null;
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    return Setup(key: j['key'], address: j['address'], hostKey: j['host_key'], mac: j['mac']);
+  }
+
+  @override
+  Future<void> write(Setup s) => _storage.write(
+      key: _entry,
+      value: jsonEncode({'key': s.key, 'address': s.address, 'host_key': s.hostKey, 'mac': s.mac}));
+
+  @override
+  Future<void> delete() => _storage.delete(key: _entry);
+}
+
+class MemoryStore implements SetupStore {
+  Setup? setup;
+  MemoryStore([this.setup]);
+  @override
+  Future<Setup?> read() async => setup;
+  @override
+  Future<void> write(Setup s) async => setup = s;
+  @override
+  Future<void> delete() async => setup = null;
+}

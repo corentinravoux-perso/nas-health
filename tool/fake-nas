@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# A fake NAS that follows the protocol: a real OpenSSH server on 127.0.0.1,
+# without root, with a forced command.
+#
+#   tool/fake-nas start [scene]     switch it on (scene: fine)
+#   tool/fake-nas scene <scene>     change what it says
+#   tool/fake-nas add "<key line>"  accept the public key of a device
+#   tool/fake-nas fingerprint       what the app must show at setup
+#   tool/fake-nas stop              switch it off
+#
+# Scenes: fine unchecked hot failed repair refuses garbage
+#
+# It accepts nobody but the user who runs it, so build the app with
+#   --dart-define=NAS_USER=$USER
+# A phone on USB reaches it after: adb reverse tcp:2222 tcp:2222
+set -euo pipefail
+
+dir="${FAKE_NAS_DIR:-${XDG_RUNTIME_DIR:-/tmp}/fake-nas}"
+port="${FAKE_NAS_PORT:-2222}"
+self="$(readlink -f "$0")"
+
+stop() { [ ! -f "$dir/pid" ] || { kill "$(cat "$dir/pid")" 2>/dev/null || true; rm -f "$dir/pid"; }; }
+
+status() {
+  local now up=7200 checked problems='[]' state=ONLINE activity=null
+  local d2='"state": "ONLINE", "temp_c": 42, "errors": 0'
+  now=$(date +%s); checked=$((now - 600))
+  case "$scene" in
+    unchecked) up=90 ;;
+    hot) d2='"state": "ONLINE", "temp_c": 54, "errors": 0' ;;
+    failed) state=DEGRADED; d2='"state": "UNAVAIL", "temp_c": null, "errors": 12'
+            problems='["The storage has a problem: sudo zpool status"]' ;;
+    repair) state=DEGRADED; activity='"Repair: 34 % done, 1 h 10 left"' ;;
+    garbage) echo 'Segmentation fault'; return ;;
+  esac
+  cat <<JSON
+{"version": 1, "time": $now, "uptime_s": $up, "mac": "02:00:00:00:00:01",
+ "problems": $problems, "problems_checked": $checked,
+ "pool": {"name": "tank", "state": "$state", "used_bytes": 612000000000, "free_bytes": 1948000000000, "activity": $activity},
+ "disks": [{"bay": 1, "id": "ata-one", "state": "ONLINE", "temp_c": 41, "errors": 0},
+           {"bay": 2, "id": "ata-two", $d2},
+           {"bay": 3, "id": "ata-three", "state": "ONLINE", "temp_c": 43, "errors": 0},
+           {"bay": 4, "id": "ata-four", "state": "ONLINE", "temp_c": 41, "errors": 0}],
+ "temp_alert_c": 50,
+ "last_snapshot": $((now - 720)), "updates_pending": 0, "restart_needed": false}
+JSON
+}
+
+case "${1:-}" in
+  start)
+    mkdir -p "$dir"; chmod 700 "$dir"; stop
+    echo "${2:-fine}" > "$dir/scene"
+    [ -f "$dir/host" ] || ssh-keygen -q -t ed25519 -N '' -f "$dir/host"
+    touch "$dir/keys"
+    # Quick refusals in a test must not block the address.
+    penalties=(); /usr/sbin/sshd -T -h "$dir/host" -f /dev/null 2>/dev/null | grep -qi persourcepenalties &&
+      penalties=(-o PerSourcePenalties=no)
+    setsid /usr/sbin/sshd -D -e -f /dev/null -h "$dir/host" -p "$port" \
+      -o ListenAddress=127.0.0.1 -o AuthorizedKeysFile="$dir/keys" -o StrictModes=no \
+      -o UsePAM=no -o PidFile=none -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+      -o DisableForwarding=yes -o PermitTTY=no "${penalties[@]}" \
+      -o ForceCommand="FAKE_NAS_DIR='$dir' '$self' answer" </dev/null >"$dir/log" 2>&1 &
+    echo $! > "$dir/pid"
+    for _ in $(seq 50); do grep -q 'Server listening' "$dir/log" && exit 0; sleep 0.1; done
+    cat "$dir/log" >&2; exit 1 ;;
+  scene) echo "$2" > "$dir/scene" ;;
+  add) echo "$2" >> "$dir/keys" ;;
+  fingerprint) ssh-keygen -lf "$dir/host.pub" | cut -d' ' -f2 ;;
+  stop) stop ;;
+  answer)
+    scene=$(cat "$dir/scene")
+    case "${SSH_ORIGINAL_COMMAND:-}" in
+      status) status ;;
+      poweroff)
+        case "$scene" in
+          refuses|repair) echo '{"ok": false, "reason": "A repair of the storage is in progress."}'; exit 1 ;;
+        esac
+        echo '{"ok": true}'
+        setsid bash -c "sleep 3; '$self' stop" </dev/null >/dev/null 2>&1 & ;;
+      *) exit 2 ;;
+    esac ;;
+  *) sed -n '2,17p' "$self"; exit 2 ;;
+esac

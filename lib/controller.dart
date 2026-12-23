@@ -1,0 +1,240 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'nas_client.dart';
+import 'protocol.dart';
+import 'store.dart';
+import 'wake.dart';
+
+enum Phase { loading, storageLocked, setup, home }
+
+enum Work { none, asking, waking, switchingOff }
+
+/// Everything the screens show, and the few things they can ask for.
+class NasController extends ChangeNotifier {
+  final SetupStore store;
+  final NasClient Function(NasAddress) clientFor;
+  NasController(this.store, {this.clientFor = NasClient.new});
+
+  static const refreshEvery = Duration(seconds: 60);
+  static const wakeLimit = Duration(minutes: 5), offLimit = Duration(minutes: 3);
+
+  Phase phase = Phase.loading;
+  Setup? setup;
+  String? storageError;
+
+  Status? status;
+  NasException? trouble;
+
+  /// Whether this device is on the home network range; only known in silence.
+  bool atHome = false;
+  Work work = Work.none;
+  DateTime? workStarted;
+
+  /// Result of the last order, until the next status or order.
+  String? note;
+
+  Timer? _timer;
+  bool _visible = true, _disposed = false;
+
+  /// Changes when a running sequence must stop.
+  int _turn = 0;
+
+  bool get canWake => setup?.mac != null && atHome;
+
+  void _tell() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _turn++;
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  // Setup
+
+  Future<void> load() async {
+    phase = Phase.loading;
+    _tell();
+    try {
+      setup = await store.read();
+      if (setup == null) {
+        final fresh = Setup(key: newKey('nas-health-${Platform.isAndroid ? 'android' : Platform.localHostname}'));
+        await store.write(fresh);
+        setup = fresh;
+      }
+    } catch (e) {
+      storageError = '$e';
+      phase = Phase.storageLocked;
+      return _tell();
+    }
+    phase = setup!.complete ? Phase.home : Phase.setup;
+    _tell();
+    if (phase == Phase.home) await refresh();
+  }
+
+  Future<String> fingerprintOf(NasAddress address) => clientFor(address).fingerprint();
+
+  /// The owner compared the fingerprint and accepts it.
+  Future<void> accept(NasAddress address, String hostKey) async {
+    await _save(setup!.copyWith(address: '$address', hostKey: hostKey));
+    phase = Phase.home;
+    await refresh();
+  }
+
+  /// Keeps the accepted host key: another machine is still refused.
+  Future<void> changeAddress(NasAddress address) async {
+    await _save(setup!.copyWith(address: '$address'));
+    _reset();
+    await refresh();
+  }
+
+  /// Deletes the key too, then starts again with a new one.
+  Future<void> forget() async {
+    _reset();
+    await store.delete();
+    setup = null;
+    await load();
+  }
+
+  void _reset() {
+    _turn++;
+    _timer?.cancel();
+    work = Work.none;
+    status = trouble = note = null;
+  }
+
+  Future<void> _save(Setup s) async {
+    await store.write(s);
+    setup = s;
+  }
+
+  // Status
+
+  set visible(bool v) {
+    if (v == _visible) return;
+    _visible = v;
+    if (!v) {
+      _timer?.cancel();
+    } else if (phase == Phase.home && work == Work.none) {
+      refresh();
+    }
+  }
+
+  Future<void> refresh() async {
+    if (work != Work.none) return;
+    final turn = ++_turn;
+    _timer?.cancel();
+    _begin(Work.asking);
+    await _ask(turn);
+    _finish(turn);
+  }
+
+  /// One status. Returns whether it came.
+  Future<bool> _ask(int turn) async {
+    final s = setup!;
+    final address = NasAddress.tryParse(s.address!)!;
+    try {
+      final reply = await clientFor(address).status(s.key, s.hostKey!);
+      if (turn != _turn) return false;
+      status = reply;
+      trouble = null;
+      if (reply.mac != null && reply.mac != s.mac) {
+        // If the storage is locked just now, the next status will do.
+        await _save(s.copyWith(mac: reply.mac)).catchError((_) {});
+      }
+      return true;
+    } on NasException catch (e) {
+      final home = await onSameNetwork(address.host).catchError((_) => false);
+      if (turn != _turn) return false;
+      status = null;
+      trouble = e;
+      atHome = home;
+      return false;
+    }
+  }
+
+  void _begin(Work w) {
+    work = w;
+    workStarted = DateTime.now();
+    if (w != Work.asking) note = null;
+    _tell();
+  }
+
+  void _finish(int turn, {String? result}) {
+    if (turn != _turn || _disposed) return;
+    work = Work.none;
+    note = result ?? (status == null ? note : null);
+    // Repeated refusals make OpenSSH block this address, for ssh too.
+    if (_visible && trouble?.trouble != Trouble.keyRefused) {
+      _timer = Timer(refreshEvery, refresh);
+    }
+    _tell();
+  }
+
+  // Orders
+
+  Future<void> wake() async {
+    if (work != Work.none || !canWake) return;
+    final turn = ++_turn;
+    _timer?.cancel();
+    _begin(Work.waking);
+    final host = NasAddress.tryParse(setup!.address!)!.host, mac = setup!.mac!;
+    String? result;
+    try {
+      for (var i = 0; i < 3; i++) {
+        await sendWake(mac, host);
+        await Future.delayed(const Duration(seconds: 1));
+      }
+      while (turn == _turn && DateTime.now().difference(workStarted!) < wakeLimit) {
+        // A refusal only means that it is still starting.
+        if (await _ask(turn)) break;
+        if (trouble?.trouble case Trouble.otherHost || Trouble.badReply) break;
+        await sendWake(mac, host);
+        await Future.delayed(const Duration(seconds: 5));
+      }
+      if (status == null) result = 'It did not wake up in ${wakeLimit.inMinutes} minutes.';
+    } on SocketException {
+      result = 'The wake signal could not be sent.';
+    }
+    _finish(turn, result: result);
+  }
+
+  Future<void> switchOff() async {
+    if (work != Work.none) return;
+    final turn = ++_turn;
+    _timer?.cancel();
+    _begin(Work.switchingOff);
+    final s = setup!;
+    var received = true;
+    try {
+      final reply = await clientFor(NasAddress.tryParse(s.address!)!).poweroff(s.key, s.hostKey!);
+      if (reply.refusal case final reason?) {
+        await _ask(turn);
+        return _finish(turn, result: 'The NAS refused to switch off. $reason');
+      }
+    } on NasException catch (e) {
+      if (e.trouble != Trouble.lost) {
+        await _ask(turn);
+        return _finish(turn, result: 'The order to switch off was not sent.');
+      }
+      received = false;
+    }
+    final limit = received ? offLimit : const Duration(seconds: 30);
+    while (turn == _turn && DateTime.now().difference(workStarted!) < limit) {
+      await Future.delayed(const Duration(seconds: 3));
+      if (!await _ask(turn) && trouble?.trouble == Trouble.silent) break;
+    }
+    _finish(turn,
+        result: trouble?.trouble == Trouble.silent
+            ? 'The NAS stopped answering after the order to switch off.'
+            : received
+                ? 'The NAS accepted the order to switch off, but something still answers.'
+                : 'The reply was lost. The NAS may not have received the order to switch off.');
+  }
+}
