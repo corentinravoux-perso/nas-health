@@ -2,7 +2,7 @@
 
 # NAS health
 
-A small app for Android and Linux that shows the state of my home NAS, wakes it up and
+A small app for Android, Linux and Windows that shows the state of my home NAS, wakes it up and
 switches it off. It sends no alert and does nothing in the background.
 
 ## How it talks to the NAS
@@ -27,7 +27,7 @@ every value is known and fine. When nothing answers, it does not claim that the 
 3. Compare the fingerprint with the one the NAS gives, and accept it.
 
 The key is made on the device and kept in the secure storage of the system (Android Keystore,
-Linux keyring). Uninstalling the app on Android deletes it.
+Linux keyring, Windows credential storage). Uninstalling the app on Android deletes it.
 
 ## Build
 
@@ -40,6 +40,14 @@ flutter build apk --release      # then: adb install -r build/app/outputs/flutte
 
 The APK is signed with the key named in `android/key.properties` (not in the repository), or with
 a debug key without it. An update must be signed with the same key as the installed app.
+
+The Windows version is built by the `windows` workflow, started by hand on GitHub. A tag `v*`
+builds the signed APK and attaches it to a GitHub release as `nas-health.apk`.
+
+## Widget
+
+On Android, a widget with two buttons opens the app and wakes the NAS up, or asks to confirm
+before switching it off. It shows no state.
 
 ## Try it without a NAS
 
