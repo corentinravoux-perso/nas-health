@@ -5,6 +5,16 @@
 A small app for Android, Linux and Windows that shows the state of my home NAS, wakes it up and
 switches it off. It sends no alert and does nothing in the background.
 
+## Install
+
+| System | Download | Then |
+|---|---|---|
+| Android | [nas-health.apk](https://github.com/corentinravoux-perso/nas-health/releases/latest/download/nas-health.apk) | Open the file on the phone and allow the install. |
+| Linux (x64) | [nas-health-linux.tar.gz](https://github.com/corentinravoux-perso/nas-health/releases/latest/download/nas-health-linux.tar.gz) | Extract it and run `nas-health/scripts/install-linux.sh`. |
+| Windows (x64) | [nas-health-windows.zip](https://github.com/corentinravoux-perso/nas-health/releases/latest/download/nas-health-windows.zip) | Extract it and open `nas-health.exe`. The app is not signed, so Windows asks for a confirmation. |
+
+To update, install the new file over the old one. The setup is kept.
+
 ## How it talks to the NAS
 
 Over SSH, with one key per device. The account on the NAS accepts two words and nothing else:
@@ -41,8 +51,7 @@ flutter build apk --release      # then: adb install -r build/app/outputs/flutte
 The APK is signed with the key named in `android/key.properties` (not in the repository), or with
 a debug key without it. An update must be signed with the same key as the installed app.
 
-The Windows version is built by the `windows` workflow, started by hand on GitHub. A tag `v*`
-builds the signed APK and attaches it to a GitHub release as `nas-health.apk`.
+A tag `v*` builds the three files above on GitHub and publishes them as a release.
 
 ## Widget
 
