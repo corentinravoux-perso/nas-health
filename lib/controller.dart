@@ -37,6 +37,7 @@ class NasController extends ChangeNotifier {
   String? note;
 
   Timer? _timer;
+  Future<void>? _loading, _refreshing;
   bool _visible = true, _disposed = false;
 
   /// Changes when a running sequence must stop.
@@ -58,7 +59,9 @@ class NasController extends ChangeNotifier {
 
   // Setup
 
-  Future<void> load() async {
+  Future<void> load() => _loading = _load();
+
+  Future<void> _load() async {
     phase = Phase.loading;
     _tell();
     try {
@@ -105,6 +108,7 @@ class NasController extends ChangeNotifier {
   void _reset() {
     _turn++;
     _timer?.cancel();
+    _refreshing = null;
     work = Work.none;
     status = trouble = note = null;
   }
@@ -126,8 +130,16 @@ class NasController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() async {
-    if (work != Work.none) return;
+  /// A second call joins the one that runs.
+  Future<void> refresh() {
+    if (work != Work.none) return _refreshing ?? Future.value();
+    late final Future<void> run;
+    return _refreshing = run = _refresh().whenComplete(() {
+      if (identical(_refreshing, run)) _refreshing = null;
+    });
+  }
+
+  Future<void> _refresh() async {
     final turn = ++_turn;
     _timer?.cancel();
     _begin(Work.asking);
@@ -178,6 +190,17 @@ class NasController extends ChangeNotifier {
   }
 
   // Orders
+
+  /// Before an order of the widget, which knows no state: ask the NAS first.
+  /// Returns whether an order can start now.
+  Future<bool> prepare() async {
+    if (phase == Phase.loading) {
+      await _loading;
+    } else if (phase == Phase.home) {
+      await refresh();
+    }
+    return phase == Phase.home && work == Work.none;
+  }
 
   Future<void> wake() async {
     if (work != Work.none || !canWake) return;

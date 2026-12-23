@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_body"
+    android:baselineAligned="false"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="10dp">
+
+    <ImageView
+        android:id="@+id/nas"
+        android:layout_width="60dp"
+        android:layout_height="48dp"
+        android:layout_marginEnd="10dp"
+        android:contentDescription="@string/widget_open"
+        android:src="@drawable/widget_bays" />
+
+    <TextView
+        android:id="@+id/wake"
+        style="@style/WidgetButton"
+        android:layout_marginEnd="8dp"
+        android:background="@drawable/widget_button_light"
+        android:text="@string/widget_wake"
+        android:textColor="#1A1E21" />
+
+    <TextView
+        android:id="@+id/switch_off"
+        style="@style/WidgetButton"
+        android:background="@drawable/widget_button_dark"
+        android:text="@string/widget_switch_off"
+        android:textColor="#F1F5F6" />
+</LinearLayout>

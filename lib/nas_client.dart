@@ -117,8 +117,8 @@ class NasClient {
     try {
       socket = await SSHSocket.connect(address.host, address.port, timeout: _connect);
     } on SocketException catch (e) {
-      // "Connection refused" on Linux and Android, then on Windows: a machine is on.
-      final refused = const {111, 10061}.contains(e.osError?.errorCode);
+      // "Connection refused" on Linux and Android, then twice on Windows: a machine is on.
+      final refused = const {111, 1225, 10061}.contains(e.osError?.errorCode);
       throw NasException(refused ? Trouble.notReady : Trouble.silent);
     }
     return SSHClient(

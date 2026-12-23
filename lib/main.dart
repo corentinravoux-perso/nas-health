@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'controller.dart';
+import 'nas_client.dart';
 import 'store.dart';
 import 'ui/home_page.dart';
 import 'ui/setup_page.dart';
@@ -28,10 +30,31 @@ class _AppState extends State<App> {
   late final _life = AppLifecycleListener(
       onShow: () => widget.nas.visible = true, onHide: () => widget.nas.visible = false);
 
+  /// The buttons of the Android widget.
+  static const _widget = MethodChannel('io.nashealth.app/widget');
+  final _navigator = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
     _life;
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _widget.setMethodCallHandler((_) => _takeOrder());
+      _takeOrder();
+    }
+  }
+
+  Future<void> _takeOrder() async {
+    final order = await _widget.invokeMethod<String>('take');
+    if (order == null) return;
+    _navigator.currentState?.popUntil((r) => r.isFirst);
+    final nas = widget.nas;
+    if (!await nas.prepare()) return;
+    if (order == 'wake' && nas.trouble?.trouble == Trouble.silent) await nas.wake();
+    final context = _navigator.currentContext;
+    if (order == 'switchOff' && nas.status != null && context != null && context.mounted) {
+      await confirmOff(context, nas);
+    }
   }
 
   @override
@@ -44,6 +67,7 @@ class _AppState extends State<App> {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'NAS health',
+        navigatorKey: _navigator,
         debugShowCheckedModeBanner: false,
         theme: buildTheme(Palette.light, Brightness.light),
         darkTheme: buildTheme(Palette.dark, Brightness.dark),

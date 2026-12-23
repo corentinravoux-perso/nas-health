@@ -1,0 +1,29 @@
+# Windows apps can only be built on Windows. Started by hand; the result is the
+# artifact "nas-health-windows" of the run.
+name: windows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+      - run: flutter build windows --release
+      - name: Add the Visual C++ runtime, absent from a fresh Windows
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory | Select-Object -Last 1
+          Copy-Item "$crt\msvcp140.dll", "$crt\vcruntime140.dll", "$crt\vcruntime140_1.dll" build\windows\x64\runner\Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nas-health-windows
+          path: build/windows/x64/runner/Release
+          if-no-files-found: error

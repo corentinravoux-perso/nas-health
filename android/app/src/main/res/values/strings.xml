@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Wake the NAS up or switch it off</string>
+    <string name="widget_open">Open NAS health</string>
+    <string name="widget_wake">Wake up</string>
+    <string name="widget_switch_off">Switch off</string>
+</resources>

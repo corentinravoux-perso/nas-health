@@ -145,7 +145,7 @@ class HomePage extends StatelessWidget {
     if (nas.work == Work.waking || nas.work == Work.switchingOff) return null;
     final idle = nas.work == Work.none;
     if (nas.status != null) {
-      return OutlinedButton(onPressed: idle ? () => _confirmOff(context) : null, child: const Text('Switch off'));
+      return OutlinedButton(onPressed: idle ? () => confirmOff(context, nas) : null, child: const Text('Switch off'));
     }
     return switch (nas.trouble?.trouble) {
       Trouble.silent when nas.canWake => FilledButton(onPressed: idle ? nas.wake : null, child: const Text('Wake up')),
@@ -156,20 +156,21 @@ class HomePage extends StatelessWidget {
     };
   }
 
-  Future<void> _confirmOff(BuildContext context) async {
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Switch the NAS off?'),
-        content: const Text('Everything that uses it stops. To start it again, wake it up from home or press its button.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Switch off')),
-        ],
-      ),
-    );
-    if (yes == true) await nas.switchOff();
-  }
+}
+
+Future<void> confirmOff(BuildContext context, NasController nas) async {
+  final yes = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: const Text('Switch the NAS off?'),
+      content: const Text('Everything that uses it stops. To start it again, wake it up from home or press its button.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Switch off')),
+      ],
+    ),
+  );
+  if (yes == true) await nas.switchOff();
 }
 
 class _Details extends StatelessWidget {

@@ -7,6 +7,7 @@ The front of the NAS with its four bays, all lights green.
 from pathlib import Path
 
 import gi
+from PIL import Image
 
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import GdkPixbuf  # noqa: E402
@@ -61,6 +62,8 @@ def main() -> None:
     mono.write_text(svg(cut + '<rect width="1024" height="1024" mask="url(#cut)"/>', 0.74, False))
 
     export(full, ICON / "nas-health.png", 512)
+    Image.open(ICON / "nas-health.png").save(
+        ROOT / "windows/runner/resources/app_icon.ico", sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
     for name, px in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
         export(full, RES / f"mipmap-{name}/ic_launcher.png", px)
         export(fg, RES / f"mipmap-{name}/ic_launcher_foreground.png", round(px * 108 / 48))
