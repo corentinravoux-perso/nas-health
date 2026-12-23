@@ -14,6 +14,8 @@ void main() {
         LicenseEntryWithLineBreaks(['Barlow'], 'Copyright 2017 The Barlow Project Authors. SIL Open Font License 1.1.'),
         LicenseEntryWithLineBreaks(['IBM Plex Mono'], 'Copyright 2017 IBM Corp. SIL Open Font License 1.1.'),
       ]));
+  // The key storage of Android is reached through the binding, before runApp makes it.
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(App(NasController(SecureStore())..load()));
 }
 
