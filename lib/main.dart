@@ -69,8 +69,12 @@ class _AppState extends State<App> {
         title: 'NAS health',
         navigatorKey: _navigator,
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(Palette.light, Brightness.light),
-        darkTheme: buildTheme(Palette.dark, Brightness.dark),
+        theme: buildTheme(),
+        // The bars of Android belong to the dark room too.
+        builder: (context, child) => AnnotatedRegion(
+            value: SystemUiOverlayStyle.light.copyWith(
+                statusBarColor: Colors.transparent, systemNavigationBarColor: Palette.ground),
+            child: child!),
         home: Root(widget.nas),
       );
 }
@@ -99,21 +103,23 @@ class _Locked extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Padding(
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(20),
-            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Key storage is locked', style: text.headlineMedium),
-              const SizedBox(height: 10),
-              Text('This device keeps its key in the secure storage of the system. Unlock it, then try again.',
-                  style: text.bodyLarge),
-              const SizedBox(height: 10),
-              SelectableText(nas.storageError ?? '', style: text.bodyMedium),
-              const SizedBox(height: 24),
-              FilledButton(onPressed: nas.load, child: const Text('Try again')),
-            ]),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Key storage is locked', style: text.headlineMedium),
+                const SizedBox(height: Gap.s),
+                Text('This device keeps its key in the secure storage of the system. Unlock it, then try again.',
+                    style: text.bodyLarge!.copyWith(color: Palette.muted)),
+                const SizedBox(height: Gap.l),
+                Panel(child: SelectableText(nas.storageError ?? '', style: mono)),
+                const SizedBox(height: Gap.xl),
+                FilledButton(onPressed: nas.load, child: const Text('Try again')),
+              ]),
+            ),
           ),
         ),
       ),

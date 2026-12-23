@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -20,6 +22,7 @@ class SetupPage extends StatefulWidget {
 class _SetupPageState extends State<SetupPage> {
   late final _address = TextEditingController(text: widget.initialAddress);
   late String? _fingerprint = widget.initialFingerprint;
+  late bool _copied = widget.initialFingerprint != null;
   String? _error;
   bool _busy = false;
   final _compare = GlobalKey();
@@ -57,7 +60,9 @@ class _SetupPageState extends State<SetupPage> {
     // The last step can be below the edge of a small screen.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_compare.currentContext case final step?) {
-        Scrollable.ensureVisible(step, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+        Scrollable.ensureVisible(step,
+            duration: MediaQuery.disableAnimationsOf(step) ? Duration.zero : const Duration(milliseconds: 250),
+            curve: Curves.easeOutCubic);
       }
     });
   }
@@ -66,65 +71,69 @@ class _SetupPageState extends State<SetupPage> {
     try {
       await widget.nas.accept(NasAddress.tryParse(_address.text)!, _fingerprint!);
     } catch (_) {
-      if (mounted) setState(() => _error = 'The key storage of this device is locked. Unlock it and try again.');
+      if (mounted) setState(() => _error = storageLocked);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final found = _fingerprint;
     return Scaffold(
       body: SafeArea(
-        child: Center(
+        child: Align(
+          alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
+            constraints: const BoxConstraints(maxWidth: 560),
             child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 32, 20, 32),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Connect this device to your NAS', style: text.headlineMedium),
-              const SizedBox(height: 28),
-              _Step(1, 'Add this key on the NAS', [
-                Text('It can only read the state of the NAS and switch it off.', style: text.bodyMedium),
-                const SizedBox(height: 12),
-                KeyBox(publicLine(widget.nas.setup!.key)),
+              padding: const EdgeInsets.fromLTRB(20, 28, 20, Gap.xxl),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Connect this device to your NAS', style: text.headlineMedium),
+                const SizedBox(height: Gap.s),
+                Text('The key of this device can only read the state of the NAS and switch it off.',
+                    style: text.bodyLarge!.copyWith(color: Palette.muted)),
+                const SizedBox(height: Gap.xl),
+                _Step(1, 'Add this key on the NAS', done: _copied, [
+                  KeyBox(publicLine(widget.nas.setup!.key), onCopied: () => setState(() => _copied = true)),
+                ]),
+                _Step(2, 'Enter the address of the NAS', done: found != null, [
+                  TextField(
+                    controller: _address,
+                    enabled: !_busy,
+                    autocorrect: false,
+                    keyboardType: TextInputType.url,
+                    style: text.bodyLarge!.copyWith(fontFeatures: tabular),
+                    decoration: InputDecoration(hintText: '10.0.0.5', errorText: _error),
+                    onChanged: (_) => setState(() => _fingerprint = _error = null),
+                    onSubmitted: (_) => _connect(),
+                  ),
+                  if (found == null) ...[
+                    const SizedBox(height: Gap.m),
+                    FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting' : 'Connect')),
+                  ],
+                ]),
+                _Step(3, 'Compare the fingerprint', key: _compare, last: true, [
+                  if (found == null)
+                    Text('It appears here once the NAS answers.', style: text.bodyMedium)
+                  else ...[
+                    Panel(child: SelectableText(found, style: mono.copyWith(fontSize: 17))),
+                    const SizedBox(height: Gap.m),
+                    Text('In a session on the NAS, this command must give the same one:', style: text.bodyMedium),
+                    const SizedBox(height: Gap.xs),
+                    SelectableText('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub', style: mono.copyWith(fontSize: 13)),
+                    const SizedBox(height: Gap.l),
+                    FilledButton(onPressed: _accept, child: const Text('It is the same')),
+                    const SizedBox(height: Gap.s),
+                    OutlinedButton(
+                        onPressed: () => setState(() {
+                              _fingerprint = null;
+                              _error = 'Another machine answers at this address. Check the address before you try again.';
+                            }),
+                        child: const Text('It is different')),
+                  ],
+                ]),
               ]),
-              _Step(2, 'Enter the address of the NAS', [
-                TextField(
-                  controller: _address,
-                  enabled: !_busy,
-                  autocorrect: false,
-                  keyboardType: TextInputType.url,
-                  style: text.bodyLarge!.copyWith(fontFeatures: tabular),
-                  decoration: InputDecoration(hintText: '10.0.0.5', errorText: _error),
-                  onChanged: (_) => setState(() => _fingerprint = _error = null),
-                  onSubmitted: (_) => _connect(),
-                ),
-                const SizedBox(height: 12),
-                if (_fingerprint == null)
-                  FilledButton(onPressed: _busy ? null : _connect, child: Text(_busy ? 'Connecting' : 'Connect')),
-              ]),
-              _Step(3, 'Compare the fingerprint', [
-                if (_fingerprint == null)
-                  Text('It appears here once the NAS answers.', style: text.bodyMedium)
-                else ...[
-                  _Boxed(child: SelectableText(_fingerprint!, style: mono(context.palette, size: 17))),
-                  const SizedBox(height: 12),
-                  Text('In a session on the NAS, this command must give the same one:', style: text.bodyMedium),
-                  const SizedBox(height: 4),
-                  SelectableText('ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub',
-                      style: mono(context.palette, size: 13)),
-                  const SizedBox(height: 16),
-                  FilledButton(onPressed: _accept, child: const Text('It is the same')),
-                  const SizedBox(height: 10),
-                  OutlinedButton(
-                      onPressed: () => setState(() {
-                            _fingerprint = null;
-                            _error = 'Another machine answers at this address. Check the address before you try again.';
-                          }),
-                      child: const Text('It is different')),
-                ],
-              ], key: _compare, last: true),
-            ])),
+            ),
           ),
         ),
       ),
@@ -133,57 +142,91 @@ class _SetupPageState extends State<SetupPage> {
 }
 
 const addressHelp = 'Enter four numbers separated by dots, for example 10.0.0.5';
+const storageLocked = 'The key storage of this device is locked. Unlock it and try again.';
 
+/// One step of the path: a number, then a tick, and a line to the next one.
 class _Step extends StatelessWidget {
   final int number;
   final String title;
   final List<Widget> children;
-  final bool last;
-  const _Step(this.number, this.title, this.children, {super.key, this.last = false});
+  final bool done, last;
+  const _Step(this.number, this.title, this.children, {super.key, this.done = false, this.last = false});
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: EdgeInsets.only(top: 18, bottom: last ? 0 : 26),
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: context.palette.line))),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('$number. $title', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 10),
-          ...children,
-        ]),
-      );
-}
-
-class _Boxed extends StatelessWidget {
-  final Widget child;
-  const _Boxed({required this.child});
-  @override
-  Widget build(BuildContext context) => Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-          color: context.palette.field,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: context.palette.line)),
-      child: child);
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Stack(children: [
+      if (!last)
+        const Positioned(left: 13.5, top: 34, bottom: 6, child: SizedBox(width: 1, child: ColoredBox(color: Palette.line))),
+      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: done ? Palette.ink : Palette.surface,
+              border: Border.all(color: done ? Palette.ink : Palette.edge)),
+          child: done
+              ? const Icon(Icons.check_rounded, size: 18, color: Palette.ground, semanticLabel: 'Done')
+              : Text('$number',
+                  textScaler: TextScaler.noScaling,
+                  style: text.bodyMedium!.copyWith(height: 1, fontWeight: FontWeight.w600, color: Palette.ink)),
+        ),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.only(top: 2, bottom: last ? 0 : 28),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, style: text.titleMedium),
+              const SizedBox(height: Gap.m),
+              ...children,
+            ]),
+          ),
+        ),
+      ]),
+    ]);
+  }
 }
 
 /// The public key, with a button to copy it.
-class KeyBox extends StatelessWidget {
+class KeyBox extends StatefulWidget {
   final String line;
-  const KeyBox(this.line, {super.key});
+  final VoidCallback? onCopied;
+  const KeyBox(this.line, {super.key, this.onCopied});
+
+  @override
+  State<KeyBox> createState() => _KeyBoxState();
+}
+
+class _KeyBoxState extends State<KeyBox> {
+  Timer? _copied;
+
+  @override
+  void dispose() {
+    _copied?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _copy() async {
+    await Clipboard.setData(ClipboardData(text: widget.line));
+    if (!mounted) return;
+    widget.onCopied?.call();
+    _copied?.cancel();
+    setState(() => _copied = Timer(const Duration(seconds: 2), () => setState(() => _copied = null)));
+  }
 
   @override
   Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _Boxed(child: SelectableText(line, style: mono(context.palette))),
-        const SizedBox(height: 10),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.copy, size: 19),
-          label: const Text('Copy the key'),
-          onPressed: () async {
-            await Clipboard.setData(ClipboardData(text: line));
-            if (context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Key copied')));
-            }
-          },
+        Panel(child: SelectableText(widget.line, style: mono)),
+        const SizedBox(height: Gap.s),
+        Semantics(
+          liveRegion: true,
+          child: OutlinedButton.icon(
+            icon: Icon(_copied == null ? Icons.copy_rounded : Icons.check_rounded, size: 18),
+            label: Text(_copied == null ? 'Copy the key' : 'Copied'),
+            onPressed: _copy,
+          ),
         ),
       ]);
 }

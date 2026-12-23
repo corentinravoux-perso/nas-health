@@ -25,8 +25,6 @@ class _SettingsPageState extends State<SettingsPage> {
     super.dispose();
   }
 
-  static const _locked = 'The key storage of this device is locked. Unlock it and try again.';
-
   Future<void> _save() async {
     final address = NasAddress.tryParse(_address.text);
     if (address == null) return setState(() => _error = addressHelp);
@@ -35,7 +33,7 @@ class _SettingsPageState extends State<SettingsPage> {
       Navigator.pop(context);
       await done;
     } catch (_) {
-      if (mounted) setState(() => _error = _locked);
+      if (mounted) setState(() => _error = storageLocked);
     }
   }
 
@@ -47,7 +45,8 @@ class _SettingsPageState extends State<SettingsPage> {
         content: const Text('The key of this device is deleted. To use the app again, you will add a new key on the NAS.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Forget')),
+          FilledButton(
+              style: dangerButton, onPressed: () => Navigator.pop(context, true), child: const Text('Forget')),
         ],
       ),
     );
@@ -59,37 +58,39 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    Widget heading(String title) =>
+        Padding(padding: const EdgeInsets.only(top: Gap.xxl, bottom: Gap.m), child: Text(title, style: text.titleMedium));
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: const Text('Settings'), titleSpacing: 4),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: ListView(padding: const EdgeInsets.fromLTRB(20, 16, 20, 32), children: [
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: ListView(padding: const EdgeInsets.fromLTRB(20, Gap.l, 20, Gap.xxl), children: [
               Text('Address of the NAS', style: text.titleMedium),
-              const SizedBox(height: 10),
+              const SizedBox(height: Gap.m),
               TextField(
                 controller: _address,
                 autocorrect: false,
                 keyboardType: TextInputType.url,
                 style: text.bodyLarge!.copyWith(fontFeatures: tabular),
                 decoration: InputDecoration(errorText: _error),
+                onChanged: (_) => setState(() => _error = null),
                 onSubmitted: (_) => _save(),
               ),
-              const SizedBox(height: 10),
-              FilledButton(onPressed: _save, child: const Text('Save the address')),
-              const SizedBox(height: 32),
-              Text('Key of this device', style: text.titleMedium),
-              const SizedBox(height: 10),
+              const SizedBox(height: Gap.s),
+              FilledButton(
+                  onPressed: _address.text.trim() == widget.nas.setup?.address ? null : _save,
+                  child: const Text('Save the address')),
+              heading('Fingerprint of the NAS'),
+              Panel(child: SelectableText(_hostKey, style: mono)),
+              heading('Key of this device'),
               KeyBox(_key),
-              const SizedBox(height: 32),
-              Text('Fingerprint of the NAS', style: text.titleMedium),
-              const SizedBox(height: 6),
-              SelectableText(_hostKey, style: mono(context.palette)),
-              const SizedBox(height: 32),
+              heading('Start again'),
+              Text('Forgetting this NAS deletes the key of this device.', style: text.bodyMedium),
+              const SizedBox(height: Gap.m),
               OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                      foregroundColor: context.palette.bad, side: BorderSide(color: context.palette.bad)),
+                  style: OutlinedButton.styleFrom(foregroundColor: Palette.bad),
                   onPressed: _forget,
                   child: const Text('Forget this NAS')),
             ]),

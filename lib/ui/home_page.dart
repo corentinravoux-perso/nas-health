@@ -19,119 +19,132 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: nas,
-        builder: (context, _) {
-          final status = nas.work == Work.waking ? null : nas.status;
-          return Scaffold(
-            appBar: AppBar(title: const Text('NAS health'), actions: [
-              if (nas.work == Work.asking)
-                const SizedBox.square(
-                    dimension: 48, child: Padding(padding: EdgeInsets.all(15), child: CircularProgressIndicator(strokeWidth: 2)))
-              else
-                IconButton(
-                    tooltip: 'Refresh', icon: const Icon(Icons.refresh), onPressed: nas.work == Work.none ? nas.refresh : null),
-              IconButton(tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => _settings(context)),
-              const SizedBox(width: 6),
-            ]),
-            body: SafeArea(
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 480),
-                  child: Column(children: [
-                    Expanded(
-                      child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 24), children: [
-                        NasFront(
-                            status: status,
-                            power: nas.work == Work.waking
-                                ? Power.waking
-                                : status != null
-                                    ? Power.on
-                                    : Power.off),
-                        const SizedBox(height: 30),
-                        ..._sentence(context),
-                        if (status != null) ...[const SizedBox(height: 26), _Details(status)],
-                      ]),
-                    ),
-                    if (_action(context) case final button?)
-                      Padding(
-                          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                          child: SizedBox(width: double.infinity, child: button)),
-                  ]),
-                ),
-              ),
-            ),
-          );
-        },
+        builder: (context, _) => Scaffold(
+          appBar: AppBar(title: const Text('NAS health'), actions: [
+            if (nas.work == Work.asking)
+              Semantics(
+                label: 'Asking the NAS',
+                child: const SizedBox.square(
+                    dimension: 48,
+                    child: Padding(
+                        padding: EdgeInsets.all(15),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))),
+              )
+            else
+              IconButton(
+                  tooltip: 'Refresh',
+                  icon: const Icon(Icons.refresh_rounded),
+                  onPressed: nas.work == Work.none ? nas.refresh : null),
+            IconButton(
+                tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => _settings(context)),
+            const SizedBox(width: Gap.s),
+          ]),
+          body: SafeArea(
+            child: LayoutBuilder(builder: (context, box) => box.maxWidth >= 720 ? _wide(context) : _narrow(context)),
+          ),
+        ),
       );
 
-  /// The state in one large sentence, then what explains it.
-  List<Widget> _sentence(BuildContext context) {
-    final text = Theme.of(context).textTheme, p = context.palette;
-    List<Widget> say(String title, List<String> lines, {Color? color, Color? lineColor}) => [
-          Semantics(liveRegion: true, child: Text(title, style: text.headlineMedium!.copyWith(color: color))),
-          for (final l in lines)
-            Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: SelectableText(l, style: text.bodyLarge!.copyWith(color: lineColor ?? p.muted))),
-        ];
-    final notes = [?nas.note];
+  Status? get _status => nas.work == Work.waking ? null : nas.status;
 
+  Widget get _front => NasFront(
+      status: _status,
+      power: nas.work == Work.waking
+          ? Power.waking
+          : _status != null
+              ? Power.on
+              : Power.off);
+
+  Widget _narrow(BuildContext context) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(children: [
+            Expanded(
+              child: ListView(padding: const EdgeInsets.fromLTRB(20, Gap.s, 20, Gap.xl), children: [
+                _front,
+                const SizedBox(height: Gap.xl),
+                _body(context),
+              ]),
+            ),
+            if (_action(context) case final button?)
+              Padding(
+                  padding: const EdgeInsets.fromLTRB(20, Gap.m, 20, 20),
+                  child: SizedBox(width: double.infinity, child: button)),
+          ]),
+        ),
+      );
+
+  /// The machine on the left, what it says on the right.
+  Widget _wide(BuildContext context) => Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1080),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+                flex: 6,
+                child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(28, Gap.l, Gap.l, Gap.xxl),
+                    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: _front))),
+            Expanded(
+              flex: 5,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.xl, 28, Gap.xxl),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  _body(context),
+                  if (_action(context) case final button?) ...[const SizedBox(height: Gap.xl), button],
+                ]),
+              ),
+            ),
+          ]),
+        ),
+      );
+
+  /// One state fades into the next.
+  Widget _body(BuildContext context) {
+    final say = _say();
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200),
+      switchInCurve: Curves.easeOut,
+      layoutBuilder: (now, before) => Stack(alignment: Alignment.topCenter, children: [...before, ?now]),
+      child: Column(
+          key: ValueKey(say.title), crossAxisAlignment: CrossAxisAlignment.stretch, children: [_Message(say), ..._panels()]),
+    );
+  }
+
+  /// The state in one large sentence, then what explains it.
+  _Say _say() {
     switch (nas.work) {
       case Work.waking:
-        return [
-          ...say('Waking the NAS up', ['The signal is sent. Waiting for an answer.']),
-          const SizedBox(height: 8),
-          _Elapsed(nas.workStarted!),
-        ];
+        return const _Say('Waking the NAS up', ['The signal is sent. Waiting for an answer.']);
       case Work.switchingOff:
-        return [
-          ...say('Switching off', ['Waiting until the NAS stops answering.']),
-          const SizedBox(height: 8),
-          _Elapsed(nas.workStarted!),
-        ];
+        return const _Say('Switching off', ['Waiting until the NAS stops answering.']);
       case Work.asking || Work.none:
     }
-
     if (nas.status case final s?) {
       final v = Verdict.of(s);
-      return [
-        ...say(v.sentence, v.lines, color: v.level == Level.good ? null : p.of(v.level), lineColor: p.ink),
-        for (final n in notes)
-          Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: SelectableText(n, style: text.bodyLarge!.copyWith(color: p.unsure))),
-        Padding(padding: const EdgeInsets.only(top: 8), child: Text(_since(s), style: text.bodyMedium)),
-      ];
+      return _Say(v.sentence, [_since(s)], level: v.level);
     }
-
     final t = nas.trouble;
-    if (t == null) return say('Asking the NAS', const []);
+    if (t == null) return const _Say('Asking the NAS', []);
     return switch (t.trouble) {
-      Trouble.silent when nas.atHome => say('No answer', [
-          ...notes,
+      Trouble.silent when nas.atHome => _Say('No answer', [
           'The NAS is probably off, or its firewall does not let this device in.',
           if (nas.setup?.mac == null) 'Waking it up from here becomes possible after a first status.',
         ]),
-      Trouble.silent => say('No answer from here', [
-          ...notes,
+      Trouble.silent => const _Say('No answer from here', [
           'This device is not on the home network, so the NAS may be on or off.',
         ]),
-      Trouble.notReady || Trouble.lost => say('Not ready', [
-          ...notes,
+      Trouble.notReady || Trouble.lost => const _Say('Not ready', [
           'The NAS seems to be on, but it closed the connection. Try again in a minute.',
-        ]),
-      Trouble.keyRefused => say('Key refused', [
-          ...notes,
+        ], level: Level.unsure),
+      Trouble.keyRefused => const _Say('Key refused', [
           'The NAS is on, but does not accept the key of this device.',
-        ], color: p.unsure),
-      Trouble.otherHost => say('This is not your NAS', [
-          ...notes,
+        ], level: Level.unsure),
+      Trouble.otherHost => const _Say('This is not your NAS', [
           'Another machine answers at this address. Nothing was sent to it.',
-        ], color: p.bad),
-      Trouble.badReply => say('Reply not understood', [
-          ...notes,
-          'The NAS is on, but its reply makes no sense to this app:',
-          if (t.detail case final d? when d.isNotEmpty) d else '(empty reply)',
-        ], color: p.unsure),
+        ], level: Level.bad),
+      Trouble.badReply => const _Say('Reply not understood', [
+          'The NAS is on, but its reply makes no sense to this app.',
+        ], level: Level.unsure),
     };
   }
 
@@ -139,7 +152,24 @@ class HomePage extends StatelessWidget {
         if (s.problemsChecked case final c?)
           'Checked by the NAS at ${c.hour.toString().padLeft(2, '0')}:${c.minute.toString().padLeft(2, '0')}',
         if (s.uptime case final u?) 'on for ${span(u)}',
-      ].join(' · ');
+      ].join(', ');
+
+  List<Widget> _panels() {
+    final s = _status;
+    final v = s == null || nas.work == Work.switchingOff ? null : Verdict.of(s);
+    final reply = nas.trouble?.trouble == Trouble.badReply && nas.work != Work.waking ? nas.trouble!.detail ?? '' : null;
+    return [
+      if (nas.work == Work.waking || nas.work == Work.switchingOff)
+        _Elapsed(nas.workStarted!, nas.work == Work.waking ? NasController.wakeLimit : NasController.offLimit)
+      else ...[
+        if (nas.note case final n?) _Lines([n], Palette.unsure),
+        if (v != null && v.lines.isNotEmpty) _Lines(v.lines, Palette.of(v.level)),
+        if (reply != null)
+          Panel(child: SelectableText(reply.isEmpty ? '(empty reply)' : reply, style: mono)),
+      ],
+      if (s != null) _Details(s) else if (nas.trouble == null && nas.work != Work.waking) const _Skeleton(),
+    ].expand((w) => [const SizedBox(height: Gap.l), w]).toList();
+  }
 
   Widget? _action(BuildContext context) {
     if (nas.work == Work.waking || nas.work == Work.switchingOff) return null;
@@ -155,7 +185,6 @@ class HomePage extends StatelessWidget {
       _ => null,
     };
   }
-
 }
 
 Future<void> confirmOff(BuildContext context, NasController nas) async {
@@ -173,77 +202,179 @@ Future<void> confirmOff(BuildContext context, NasController nas) async {
   if (yes == true) await nas.switchOff();
 }
 
+class _Say {
+  final String title;
+  final List<String> lines;
+
+  /// Null when the NAS says nothing.
+  final Level? level;
+  const _Say(this.title, this.lines, {this.level});
+}
+
+class _Message extends StatelessWidget {
+  final _Say say;
+  const _Message(this.say);
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final size = MediaQuery.textScalerOf(context).scale(28);
+    final icon = switch (say.level) {
+      Level.good => Icons.check_circle_rounded,
+      Level.unsure => Icons.help_rounded,
+      Level.bad => Icons.error_rounded,
+      null => null,
+    };
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Semantics(
+        liveRegion: true,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          if (icon != null)
+            Padding(
+                padding: const EdgeInsets.only(top: 2, right: 10),
+                child: Icon(icon, size: size, color: Palette.of(say.level!))),
+          Expanded(child: Text(say.title, style: text.headlineMedium)),
+        ]),
+      ),
+      for (final l in say.lines)
+        if (l.isNotEmpty)
+          Padding(padding: const EdgeInsets.only(top: Gap.s), child: Text(l, style: text.bodyLarge!.copyWith(color: Palette.muted))),
+    ]);
+  }
+}
+
+/// What is wrong, one line each, in a panel of the colour of the state.
+class _Lines extends StatelessWidget {
+  final List<String> lines;
+  final Color color;
+  const _Lines(this.lines, this.color);
+
+  @override
+  Widget build(BuildContext context) => Panel(
+        state: color,
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, l) in lines.indexed) ...[
+            if (i > 0) Divider(color: color.withValues(alpha: .2)),
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 11),
+                child: SelectableText(l, style: Theme.of(context).textTheme.bodyLarge)),
+          ],
+        ]),
+      );
+}
+
 class _Details extends StatelessWidget {
   final Status s;
   const _Details(this.s);
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette, pool = s.pool;
+    final text = Theme.of(context).textTheme, pool = s.pool;
     final used = pool?.used, free = pool?.free;
     final updates = [
       switch (s.updatesPending) { null => 'Unknown', 0 => 'None waiting', final n => '$n waiting' },
       if (s.restartNeeded == true) 'restart needed',
     ].join(', ');
-    return Column(children: [
-      _row(context, 'Storage', pool?.state == 'ONLINE' ? 'Online' : sentenceCase(pool?.state) ?? 'Unknown',
-          warn: pool?.state != null && pool?.state != 'ONLINE',
-          below: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            if (used != null && free != null && used + free > 0) ...[
-              const SizedBox(height: 10),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                    value: used / (used + free), minHeight: 8, color: p.ink, backgroundColor: p.line),
-              ),
-            ],
-            const SizedBox(height: 7),
-            Text(free == null || used == null ? 'Free space unknown' : '${bytes(free)} free of ${bytes(used + free)}',
-                style: Theme.of(context).textTheme.bodyMedium),
-            if (pool?.activity case final a?)
-              Text(a, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: p.unsure)),
-          ])),
-      _row(context, 'Last snapshot', s.lastSnapshot == null ? 'Unknown' : ago(s.time.difference(s.lastSnapshot!))),
-      _row(context, 'Updates', updates),
-    ]);
-  }
-
-  Widget _row(BuildContext context, String name, String value, {Widget? below, bool warn = false}) {
-    final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: context.palette.line))),
+    return Panel(
+      padding: const EdgeInsets.symmetric(horizontal: Gap.l),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Text(name, style: text.bodyLarge!.copyWith(color: context.palette.muted)),
-          const SizedBox(width: 16),
-          Expanded(
-              child: Text(value,
-                  textAlign: TextAlign.end,
-                  style: text.bodyLarge!.copyWith(
-                      fontWeight: FontWeight.w600, fontFeatures: tabular, color: warn ? context.palette.bad : null))),
-        ]),
-        ?below,
+        _Row('Storage', sentenceCase(pool?.state) ?? 'Unknown',
+            color: pool?.state == null
+                ? Palette.unsure
+                : pool!.state == 'ONLINE'
+                    ? null
+                    : Palette.bad),
+        if (used != null && free != null && used + free > 0)
+          ExcludeSemantics(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                  value: used / (used + free), minHeight: 8, color: Palette.ink, backgroundColor: Palette.line),
+            ),
+          ),
+        const SizedBox(height: Gap.s),
+        Text(free == null || used == null ? 'Free space unknown' : '${bytes(free)} free of ${bytes(used + free)}',
+            style: text.bodyMedium!.copyWith(fontFeatures: tabular)),
+        if (pool?.activity case final a?)
+          Padding(
+              padding: const EdgeInsets.only(top: Gap.xs),
+              child: Text(a, style: text.bodyMedium!.copyWith(color: Palette.unsure, fontFeatures: tabular))),
+        const SizedBox(height: Gap.l),
+        const Divider(),
+        _Row('Last snapshot', s.lastSnapshot == null ? 'Unknown' : ago(s.time.difference(s.lastSnapshot!)),
+            color: s.lastSnapshot == null ? Palette.unsure : null),
+        const Divider(),
+        _Row('Updates', updates, color: s.updatesPending == null ? Palette.unsure : null),
       ]),
     );
   }
 }
 
-/// Time since an order, counted every second.
+class _Row extends StatelessWidget {
+  final String name, value;
+  final Color? color;
+  const _Row(this.name, this.value, {this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme.bodyLarge!;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      child: MergeSemantics(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Text(name, style: text.copyWith(color: Palette.muted)),
+          const SizedBox(width: Gap.l),
+          Expanded(
+              child: Text(value,
+                  textAlign: TextAlign.end,
+                  style: text.copyWith(fontWeight: FontWeight.w600, fontFeatures: tabular, color: color))),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The place of the details, before the first answer.
+class _Skeleton extends StatelessWidget {
+  const _Skeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    Widget bar(double w) => Container(
+        width: w, height: 12, decoration: BoxDecoration(color: Palette.raised, borderRadius: BorderRadius.circular(4)));
+    return ExcludeSemantics(
+      child: Panel(
+        padding: const EdgeInsets.symmetric(horizontal: Gap.l),
+        child: Column(children: [
+          for (final (i, w) in [64.0, 104.0, 72.0].indexed) ...[
+            if (i > 0) const Divider(),
+            Padding(
+                padding: const EdgeInsets.symmetric(vertical: 18),
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [bar(w), bar(w + 22)])),
+          ],
+        ]),
+      ),
+    );
+  }
+}
+
+/// Time since an order, up to the moment the app gives up.
 class _Elapsed extends StatefulWidget {
   final DateTime since;
-  const _Elapsed(this.since);
+  final Duration limit;
+  const _Elapsed(this.since, this.limit);
   @override
   State<_Elapsed> createState() => _ElapsedState();
 }
 
 class _ElapsedState extends State<_Elapsed> {
-  late final _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
+  late final Timer _tick;
 
   @override
   void initState() {
     super.initState();
-    _tick;
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
   }
 
   @override
@@ -252,11 +383,31 @@ class _ElapsedState extends State<_Elapsed> {
     super.dispose();
   }
 
+  String _clock(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
     final d = DateTime.now().difference(widget.since);
-    return Text('${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}',
-        style: Theme.of(context).textTheme.headlineMedium!.copyWith(fontFeatures: tabular, color: context.palette.muted));
+    return Panel(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
+          Text(_clock(d), style: text.headlineMedium!.copyWith(fontFeatures: tabular)),
+          const SizedBox(width: Gap.l),
+          Expanded(
+              child: Text('Gives up after ${span(widget.limit)}', textAlign: TextAlign.end, style: text.bodyMedium)),
+        ]),
+        const SizedBox(height: Gap.m),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+              value: (d.inSeconds / widget.limit.inSeconds).clamp(0, 1),
+              minHeight: 4,
+              color: Palette.muted,
+              backgroundColor: Palette.line),
+        ),
+      ]),
+    );
   }
 }
 

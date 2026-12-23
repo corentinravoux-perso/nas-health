@@ -1,5 +1,3 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 
 import '../protocol.dart';
@@ -17,11 +15,11 @@ class NasFront extends StatefulWidget {
   State<NasFront> createState() => _NasFrontState();
 }
 
-const _green = Color(0xFF46E28C), _amber = Color(0xFFFFB83D), _red = Color(0xFFFF5B4E), _dark = Color(0xFF4B5359);
+const _unlit = Color(0xFF45525A);
 
 class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
   /// The bays light up one after the other when the NAS starts to answer.
-  late final _lit = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
+  late final _lit = AnimationController(vsync: this, duration: const Duration(milliseconds: 700));
   late final _pulse = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
 
   @override
@@ -63,29 +61,27 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final disks = widget.status?.disks ?? const <Disk>[];
     return AspectRatio(
-      aspectRatio: 1.42,
+      aspectRatio: 1.36,
       child: LayoutBuilder(builder: (context, box) {
+        // Everything is drawn in hundredths of the width.
         final u = box.maxWidth / 100;
-        return Container(
-          padding: EdgeInsets.fromLTRB(3 * u, 3 * u, 3 * u, 0),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4 * u),
-            gradient: const LinearGradient(
-                begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0xFF4A5258), Color(0xFF2B3034)]),
-            border: Border.all(color: const Color(0xFF59636A)),
-            boxShadow: const [BoxShadow(color: Color(0x40000000), blurRadius: 18, offset: Offset(0, 8))],
+        return CustomPaint(
+          painter: _CasePainter(u),
+          child: Padding(
+            // The cage is 3 inside the case; the case leaves 4 for its feet.
+            padding: EdgeInsets.fromLTRB(4.2 * u, 4.2 * u, 4.2 * u, 4 * u),
+            child: Column(children: [
+              Expanded(
+                child: Row(children: [
+                  for (var i = 1; i <= 4; i++) ...[
+                    if (i > 1) SizedBox(width: 1.2 * u),
+                    Expanded(child: _bay(i, disks.where((d) => d.bay == i).firstOrNull, u)),
+                  ],
+                ]),
+              ),
+              SizedBox(height: 9.6 * u, child: _lip(u)),
+            ]),
           ),
-          child: Column(children: [
-            Expanded(
-              child: Row(children: [
-                for (var i = 1; i <= 4; i++) ...[
-                  if (i > 1) SizedBox(width: 1.6 * u),
-                  Expanded(child: _bay(i, disks.where((d) => d.bay == i).firstOrNull, u)),
-                ],
-              ]),
-            ),
-            SizedBox(height: 9 * u, child: _lip(u)),
-          ]),
         );
       }),
     );
@@ -96,12 +92,12 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
     final fault = disk == null ? null : diskFault(disk, s?.tempAlert);
     final hot = fault != null && disk!.state == 'ONLINE' && (disk.errors ?? 0) == 0;
     final color = s == null
-        ? _dark
+        ? _unlit
         : fault != null
-            ? (hot ? _amber : _red)
+            ? (hot ? Palette.unsure : Palette.bad)
             : disk == null || disk.state == null || disk.temp == null
-                ? _amber
-                : _green;
+                ? Palette.unsure
+                : Palette.good;
     final value = s == null
         ? ''
         : disk?.temp != null
@@ -117,24 +113,27 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
         builder: (context, _) {
           final light = s == null ? 0.0 : Interval(bay * .15 - .15, bay * .15 + .3, curve: Curves.easeOut).transform(_lit.value);
           return CustomPaint(
-            painter: _TrayPainter(Color.lerp(_dark, color, light)!, light),
+            painter: _TrayPainter(Color.lerp(_unlit, color, light)!, light),
             child: Padding(
-              padding: EdgeInsets.fromLTRB(2.4 * u, 1.7 * u, 1 * u, 2.4 * u),
+              padding: EdgeInsets.fromLTRB(2.3 * u, 1.9 * u, 1.4 * u, 2.3 * u),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('$bay',
-                    style: TextStyle(fontSize: 5 * u, height: 1.1, fontWeight: FontWeight.w500, color: const Color(0xFF9BA6AD))),
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(fontSize: 4.4 * u, height: 1, fontWeight: FontWeight.w500, color: Palette.muted)),
                 const Spacer(),
                 Opacity(
                   opacity: light,
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
                     child: Text(value,
+                        textScaler: TextScaler.noScaling,
                         style: TextStyle(
-                            fontSize: 10 * u,
+                            fontSize: 9 * u,
                             height: 1,
+                            letterSpacing: -.02 * 9 * u,
                             fontWeight: FontWeight.w600,
                             fontFeatures: tabular,
-                            color: color == _green ? const Color(0xFFF1F5F6) : color)),
+                            color: color == Palette.good ? Palette.ink : color)),
                   ),
                 ),
               ]),
@@ -145,44 +144,87 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
     );
   }
 
-  /// The strip under the bays, with the power light.
+  /// The strip under the bays: power button, then two USB ports.
   Widget _lip(double u) => AnimatedBuilder(
         animation: _pulse,
         builder: (context, _) {
           final (color, light) = switch (widget.power) {
-            Power.off => (_dark, 0.0),
-            Power.waking => (Color.lerp(_dark, _amber, _pulse.value)!, _pulse.value),
-            Power.on => (_green, 1.0),
+            Power.off => (_unlit, 0.0),
+            Power.waking => (Color.lerp(_unlit, Palette.unsure, _pulse.value)!, _pulse.value),
+            Power.on => (Palette.good, 1.0),
           };
-          return Row(children: [
-            SizedBox(width: 2.4 * u),
-            Container(
-              width: 5 * u,
-              height: 5 * u,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                  shape: BoxShape.circle, color: const Color(0xFF1C2023), border: Border.all(color: const Color(0xFF59636A))),
-              child: Container(width: 2.2 * u, height: 2.2 * u, decoration: _led(color, light, u)),
-            ),
-            const Spacer(),
-            for (final w in [7.0, 4.0])
-              Container(
-                width: w * u,
-                height: 1.5 * u,
-                margin: EdgeInsets.only(right: 2 * u),
-                decoration: BoxDecoration(color: const Color(0xFF16191B), borderRadius: BorderRadius.circular(.5 * u)),
-              ),
-          ]);
+          return Padding(
+            padding: EdgeInsets.symmetric(horizontal: 2 * u),
+            child: Row(children: [
+              CustomPaint(size: Size.square(4.8 * u), painter: _PowerPainter(color, light)),
+              const Spacer(),
+              for (final w in [6.4, 3.6])
+                Container(
+                  width: w * u,
+                  height: 1.7 * u,
+                  margin: EdgeInsets.only(left: 1.8 * u),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF0C1012),
+                    borderRadius: BorderRadius.circular(.5 * u),
+                    border: Border.all(color: const Color(0xFF48555C), width: .25 * u),
+                  ),
+                ),
+            ]),
+          );
         },
       );
 }
 
-BoxDecoration _led(Color c, double light, double u) => BoxDecoration(
-    shape: BoxShape.circle,
-    color: c,
-    boxShadow: [BoxShadow(color: c.withValues(alpha: .7 * light), blurRadius: 2.4 * u, spreadRadius: .3 * u)]);
+Paint _down(Rect r, List<Color> colors) =>
+    Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: colors).createShader(r);
 
-/// A disk tray: a light at the top, ventilation slots, a latch at the bottom.
+/// The metal case, on its feet, with the dark cage the trays slide into.
+class _CasePainter extends CustomPainter {
+  final double u;
+  _CasePainter(this.u);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final h = size.height - 3 * u;
+    final body = Rect.fromLTWH(0, 0, size.width, h);
+    final round = Radius.circular(3.4 * u);
+
+    // It stands on something.
+    canvas.drawOval(
+        Rect.fromLTWH(3 * u, h - u, size.width - 6 * u, 4.6 * u),
+        Paint()
+          ..color = const Color(0xC0000000)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, 1.8 * u));
+    for (final x in [9.0, 79.0]) {
+      canvas.drawRRect(
+          RRect.fromRectAndCorners(Rect.fromLTWH(x * u, h - u, 12 * u, 2.8 * u),
+              bottomLeft: Radius.circular(u), bottomRight: Radius.circular(u)),
+          Paint()..color = const Color(0xFF080B0C));
+    }
+
+    final outer = RRect.fromRectAndRadius(body, round);
+    canvas.drawRRect(outer, _down(body, const [Color(0xFF47535A), Color(0xFF343E44), Color(0xFF252D32)]));
+    // The upper edge catches the light, the lower one does not.
+    canvas.drawRRect(
+        outer.deflate(.2 * u),
+        _down(body, const [Color(0xFF7C8B93), Color(0xFF465259), Color(0xFF1B2226)])
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .4 * u);
+
+    final cage = Rect.fromLTRB(3 * u, 3 * u, size.width - 3 * u, size.height - 12.4 * u);
+    canvas.drawRRect(RRect.fromRectAndRadius(cage, Radius.circular(1.8 * u)), Paint()..color = const Color(0xFF0A0E10));
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(cage, Radius.circular(1.8 * u)),
+        _down(cage, const [Color(0xFF12181B), Color(0xFF5B6970)])
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .3 * u);
+  }
+
+  @override
+  bool shouldRepaint(_CasePainter old) => old.u != u;
+}
+
+/// A disk tray: a light, ventilation slots, and a plate for the temperature.
 class _TrayPainter extends CustomPainter {
   final Color led;
   final double light;
@@ -190,44 +232,67 @@ class _TrayPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width, h = size.height;
-    final tray = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * .08));
+    final w = size.width, h = size.height, r = Offset.zero & size;
+    final tray = RRect.fromRectAndRadius(r, Radius.circular(w * .06));
+    canvas.drawRRect(tray, _down(r, const [Color(0xFF2F393F), Color(0xFF20282C)]));
     canvas.drawRRect(
-        tray,
-        Paint()
-          ..shader = const LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF30363A), Color(0xFF1E2225)]).createShader(Offset.zero & size));
-    canvas.drawRRect(
-        tray.deflate(.5),
-        Paint()
+        tray.deflate(w * .008),
+        _down(r, const [Color(0xFF5A6870), Color(0xFF2C363B), Color(0xFF1A2125)])
           ..style = PaintingStyle.stroke
-          ..color = const Color(0xFF15181A));
-    // Upper edge catches the light.
-    canvas.drawLine(Offset(w * .08, 1.5), Offset(w * .92, 1.5), Paint()..color = const Color(0xFF4F585E));
+          ..strokeWidth = w * .016);
 
-    final slot = Paint()
-      ..color = const Color(0xFF121517)
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = max(1.5, w * .045);
-    for (var i = 0; i < 7; i++) {
-      final x = w * (.15 + i * .7 / 6);
-      canvas.drawLine(Offset(x, h * .27), Offset(x, h * .6), slot);
+    // Slots: a dark cut, with the light on its lower lip.
+    const slots = 8;
+    final sw = w * .042, top = h * .25, bottom = h * .6;
+    for (var i = 0; i < slots; i++) {
+      final x = w * .13 + i * (w * .74 - sw) / (slots - 1);
+      final cut = RRect.fromRectAndRadius(Rect.fromLTRB(x, top, x + sw, bottom), Radius.circular(sw / 2));
+      canvas.drawRRect(cut.shift(Offset(0, w * .012)), Paint()..color = const Color(0xFF46535A));
+      canvas.drawRRect(cut, Paint()..color = const Color(0xFF0B0F11));
     }
 
-    final c = Offset(w * .84, h * .095), r = w * .05;
+    final c = Offset(w * .85, h * .087), d = w * .05;
     if (light > 0) {
       canvas.drawCircle(
           c,
-          r * 2.4,
+          d * 1.7,
           Paint()
-            ..color = led.withValues(alpha: .55 * light)
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * 1.4));
+            ..color = led.withValues(alpha: .5 * light)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, d));
     }
-    canvas.drawCircle(c, r, Paint()..color = led);
+    canvas.drawCircle(c, d, Paint()..color = led);
   }
 
   @override
   bool shouldRepaint(_TrayPainter old) => old.led != led || old.light != light;
+}
+
+class _PowerPainter extends CustomPainter {
+  final Color led;
+  final double light;
+  _PowerPainter(this.led, this.light);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = size.center(Offset.zero), r = size.width / 2, rect = Offset.zero & size;
+    canvas.drawCircle(c, r, _down(rect, const [Color(0xFF161C1F), Color(0xFF2C363B)]));
+    canvas.drawCircle(
+        c,
+        r * .94,
+        _down(rect, const [Color(0xFF12181B), Color(0xFF66757D)])
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = r * .12);
+    if (light > 0) {
+      canvas.drawCircle(
+          c,
+          r * .62,
+          Paint()
+            ..color = led.withValues(alpha: .5 * light)
+            ..maskFilter = MaskFilter.blur(BlurStyle.normal, r * .35));
+    }
+    canvas.drawCircle(c, r * .4, Paint()..color = led);
+  }
+
+  @override
+  bool shouldRepaint(_PowerPainter old) => old.led != led || old.light != light;
 }

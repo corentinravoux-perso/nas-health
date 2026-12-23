@@ -81,24 +81,37 @@ void main() {
       ..work = Work.waking
       ..workStarted = DateTime.now().subtract(const Duration(seconds: 47)))),
     'other-host': () => HomePage(nas((c) => c.trouble = const NasException(Trouble.otherHost))),
+    'asking': () => HomePage(nas((c) => c.work = Work.asking)),
+    'confirm': () => HomePage(nas((c) => c.status = status())),
+    'bad-reply': () => HomePage(nas((c) => c.trouble = const NasException(Trouble.badReply, 'Segmentation fault'))),
     'setup': () => SetupPage(nas((c) => c.phase = Phase.setup)),
     'setup-compare': () =>
         SetupPage(nas((c) => c.phase = Phase.setup), initialAddress: '10.0.0.5', initialFingerprint: print),
     'settings': () => SettingsPage(nas((_) {})),
   };
 
-  for (final (mode, p, b) in [('light', Palette.light, Brightness.light), ('dark', Palette.dark, Brightness.dark)]) {
-    for (final e in screens.entries) {
-      testWidgets('${e.key} $mode', (t) async {
-        t.view.physicalSize = const Size(412, 900) * 2;
+  void render(String name, Widget Function() screen, Size size, {double textScale = 1}) => testWidgets(name, (t) async {
+        t.view.physicalSize = size * 2;
         t.view.devicePixelRatio = 2;
+        t.platformDispatcher.textScaleFactorTestValue = textScale;
         addTearDown(t.view.reset);
-        await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(p, b), home: e.value()));
+        addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+        debugDisableShadows = false;
+        await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: screen()));
         await t.pump(const Duration(seconds: 1));
+        if (name.startsWith('confirm')) {
+          await t.tap(find.text('Switch off'));
+          await t.pumpAndSettle();
+        }
         await t.pump(const Duration(milliseconds: 1000));
-        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/${e.key}-$mode.png'));
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('out/$name.png'));
         await t.pumpWidget(const SizedBox());
+        debugDisableShadows = true;
       });
-    }
+
+  screens.forEach((name, screen) => render(name, screen, const Size(412, 900)));
+  for (final name in ['fine', 'failed', 'silent-home', 'setup-compare']) {
+    render('$name-wide', screens[name]!, const Size(1180, 760));
   }
+  render('failed-large-text', screens['failed']!, const Size(360, 740), textScale: 1.3);
 }

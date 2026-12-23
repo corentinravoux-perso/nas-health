@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <gradient android:angle="270" android:startColor="#4A5258" android:endColor="#2B3034" />
+    <solid android:color="#141B1E" />
+    <stroke android:width="1dp" android:color="#29343A" />
     <corners android:radius="@dimen/widget_radius" />
 </shape>
