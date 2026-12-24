@@ -14,10 +14,16 @@ abstract final class Palette {
   static const muted = Color(0xFF9FAFB5);
   static const focus = Color(0xFF8CC4D2);
   static const good = Color(0xFF4FD68C);
-  static const unsure = Color(0xFFF2B84B);
+  static const warning = Color(0xFFF2B84B);
+  static const unknown = Color(0xFFB4C0C5);
   static const bad = Color(0xFFFF8175);
 
-  static Color of(Level l) => switch (l) { Level.good => good, Level.unsure => unsure, Level.bad => bad };
+  static Color of(Level l) => switch (l) {
+        Level.good => good,
+        Level.warning => warning,
+        Level.unknown => unknown,
+        Level.problem => bad,
+      };
 
   /// A panel that carries a state.
   static Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: .09), surface);

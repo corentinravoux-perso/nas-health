@@ -5,11 +5,12 @@ import 'theme.dart';
 
 enum Power { off, waking, on }
 
-/// The front of the NAS: four bays, dark when it does not answer.
+/// The front of the NAS: four bays, dark when it does not answer. A bay opens its disk.
 class NasFront extends StatefulWidget {
   final Status? status;
   final Power power;
-  const NasFront({super.key, this.status, required this.power});
+  final void Function(int bay)? onBay;
+  const NasFront({super.key, this.status, required this.power, this.onBay});
 
   @override
   State<NasFront> createState() => _NasFrontState();
@@ -60,6 +61,7 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final disks = widget.status?.disks ?? const <Disk>[];
+    final verdict = widget.status == null ? null : Verdict.of(widget.status!);
     return AspectRatio(
       aspectRatio: 1.36,
       child: LayoutBuilder(builder: (context, box) {
@@ -75,7 +77,7 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
                 child: Row(children: [
                   for (var i = 1; i <= 4; i++) ...[
                     if (i > 1) SizedBox(width: 1.2 * u),
-                    Expanded(child: _bay(i, disks.where((d) => d.bay == i).firstOrNull, u)),
+                    Expanded(child: _bay(i, disks.where((d) => d.bay == i).firstOrNull, verdict, u)),
                   ],
                 ]),
               ),
@@ -87,35 +89,44 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
     );
   }
 
-  Widget _bay(int bay, Disk? disk, double u) {
-    final s = widget.status;
-    final fault = disk == null ? null : diskFault(disk, s?.tempAlert);
-    final hot = fault != null && disk!.state == 'ONLINE' && (disk.errors ?? 0) == 0;
-    final color = s == null
-        ? _unlit
-        : fault != null
-            ? (hot ? Palette.unsure : Palette.bad)
-            : disk == null || disk.state == null || disk.temp == null
-                ? Palette.unsure
-                : Palette.good;
-    final value = s == null
+  Widget _bay(int bay, Disk? disk, Verdict? verdict, double u) {
+    final level = verdict == null ? null : disk == null ? Level.unknown : verdict.bay(bay);
+    final color = level == null ? _unlit : Palette.of(level);
+    final value = level == null
         ? ''
         : disk?.temp != null
             ? '${disk!.temp}°'
-            : fault != null
-                ? 'Fault'
-                : '?';
+            : disk?.missing ?? false
+                ? 'Missing'
+                : level == Level.problem
+                    ? 'Fault'
+                    : '?';
+    final open = level == null || disk == null || widget.onBay == null ? null : () => widget.onBay!(bay);
     return Semantics(
-      label: s == null ? 'Bay $bay' : 'Bay $bay: ${fault ?? (disk?.temp == null ? 'unknown' : '${disk!.temp} °C, fine')}',
+      label: level == null
+          ? 'Bay $bay'
+          : 'Bay $bay: ${[
+              if (disk?.temp != null) '${disk!.temp} °C',
+              switch (level) {
+                Level.good => 'healthy',
+                Level.warning => 'to look at',
+                Level.unknown => 'not everything is known',
+                Level.problem => disk!.missing ? 'missing' : 'in trouble',
+              },
+            ].join(', ')}',
+      button: open != null,
+      onTap: open,
       excludeSemantics: true,
-      child: AnimatedBuilder(
+      child: _Touch(
+        onTap: open,
+        builder: (touch) => AnimatedBuilder(
         animation: _lit,
         builder: (context, _) {
-          final light = s == null ? 0.0 : Interval(bay * .15 - .15, bay * .15 + .3, curve: Curves.easeOut).transform(_lit.value);
+          final light = level == null ? 0.0 : Interval(bay * .15 - .15, bay * .15 + .3, curve: Curves.easeOut).transform(_lit.value);
           return CustomPaint(
-            painter: _TrayPainter(Color.lerp(_unlit, color, light)!, light),
+            painter: _TrayPainter(Color.lerp(_unlit, color, light)!, light, touch, alert: (level ?? Level.good) != Level.good),
             child: Padding(
-              padding: EdgeInsets.fromLTRB(2.3 * u, 1.9 * u, 1.4 * u, 2.3 * u),
+              padding: EdgeInsets.fromLTRB(2.3 * u, 1.9 * u, 2.3 * u, 2.3 * u),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('$bay',
                     textScaler: TextScaler.noScaling,
@@ -133,13 +144,14 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
                             letterSpacing: -.02 * 9 * u,
                             fontWeight: FontWeight.w600,
                             fontFeatures: tabular,
-                            color: color == Palette.good ? Palette.ink : color)),
+                            color: disk?.temp != null ? Palette.ink : color)),
                   ),
                 ),
               ]),
             ),
           );
         },
+      ),
       ),
     );
   }
@@ -150,7 +162,7 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
         builder: (context, _) {
           final (color, light) = switch (widget.power) {
             Power.off => (_unlit, 0.0),
-            Power.waking => (Color.lerp(_unlit, Palette.unsure, _pulse.value)!, _pulse.value),
+            Power.waking => (Color.lerp(_unlit, Palette.warning, _pulse.value)!, _pulse.value),
             Power.on => (Palette.good, 1.0),
           };
           return Padding(
@@ -173,6 +185,42 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
           );
         },
       );
+}
+
+typedef _TouchState = ({bool hovered, bool focused, bool pressed});
+
+/// The finger, the pointer and the keyboard on a tray, which draws them itself.
+class _Touch extends StatefulWidget {
+  final VoidCallback? onTap;
+  final Widget Function(_TouchState) builder;
+  const _Touch({required this.onTap, required this.builder});
+
+  @override
+  State<_Touch> createState() => _TouchWidgetState();
+}
+
+class _TouchWidgetState extends State<_Touch> {
+  bool _hovered = false, _focused = false, _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final on = widget.onTap != null;
+    return FocusableActionDetector(
+      enabled: on,
+      mouseCursor: on ? SystemMouseCursors.click : MouseCursor.defer,
+      onShowHoverHighlight: (v) => setState(() => _hovered = v),
+      onShowFocusHighlight: (v) => setState(() => _focused = v),
+      actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => widget.onTap?.call())},
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onTapDown: on ? (_) => setState(() => _pressed = true) : null,
+        onTapUp: on ? (_) => setState(() => _pressed = false) : null,
+        onTapCancel: on ? () => setState(() => _pressed = false) : null,
+        child: widget.builder((hovered: on && _hovered, focused: on && _focused, pressed: on && _pressed)),
+      ),
+    );
+  }
 }
 
 Paint _down(Rect r, List<Color> colors) =>
@@ -228,18 +276,39 @@ class _CasePainter extends CustomPainter {
 class _TrayPainter extends CustomPainter {
   final Color led;
   final double light;
-  _TrayPainter(this.led, this.light);
+  final _TouchState touch;
+
+  /// The edge of a tray that needs a look takes the colour of its light.
+  final bool alert;
+  _TrayPainter(this.led, this.light, this.touch, {required this.alert});
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height, r = Offset.zero & size;
     final tray = RRect.fromRectAndRadius(r, Radius.circular(w * .06));
-    canvas.drawRRect(tray, _down(r, const [Color(0xFF2F393F), Color(0xFF20282C)]));
+    canvas.drawRRect(
+        tray,
+        _down(
+            r,
+            touch.pressed
+                ? const [Color(0xFF20282C), Color(0xFF283136)]
+                : touch.hovered || touch.focused
+                    ? const [Color(0xFF3B474E), Color(0xFF293338)]
+                    : const [Color(0xFF2F393F), Color(0xFF20282C)]));
     canvas.drawRRect(
         tray.deflate(w * .008),
         _down(r, const [Color(0xFF5A6870), Color(0xFF2C363B), Color(0xFF1A2125)])
           ..style = PaintingStyle.stroke
           ..strokeWidth = w * .016);
+
+    if (alert || touch.focused) {
+      canvas.drawRRect(
+          tray.deflate(w * .014),
+          Paint()
+            ..color = touch.focused ? Palette.focus : led.withValues(alpha: .75 * light)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = w * .028);
+    }
 
     // Slots: a dark cut, with the light on its lower lip.
     const slots = 8;
@@ -264,7 +333,8 @@ class _TrayPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_TrayPainter old) => old.led != led || old.light != light;
+  bool shouldRepaint(_TrayPainter old) =>
+      old.led != led || old.light != light || old.touch != touch || old.alert != alert;
 }
 
 class _PowerPainter extends CustomPainter {

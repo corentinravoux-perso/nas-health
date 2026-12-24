@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 /// The replies of the NAS. A value the NAS does not know is null here too, and
 /// a reply of the wrong shape throws a [FormatException].
@@ -13,7 +14,16 @@ class Status {
   final int? tempAlert;
   final DateTime? lastSnapshot;
   final int? updatesPending;
-  final bool? restartNeeded;
+  final bool? restartNeeded, restartSafe;
+
+  /// What the NAS says of itself. Without them, it is one from before app 1.2.
+  final List<Finding>? findings;
+  final bool judgesItself;
+  final int? speed;
+
+  /// How many copies outside the NAS are declared.
+  final int? copies;
+  final List<Event>? events;
 
   Status._(Map<String, dynamic> j)
       : time = _time(j['time'])!,
@@ -26,7 +36,13 @@ class Status {
         tempAlert = _as<int>(j, 'temp_alert_c'),
         lastSnapshot = _time(j['last_snapshot']),
         updatesPending = _as<int>(j, 'updates_pending'),
-        restartNeeded = _as<bool>(j, 'restart_needed');
+        restartNeeded = _as<bool>(j, 'restart_needed'),
+        restartSafe = _in<bool>(j, 'updates', 'restart_safe'),
+        judgesItself = j.containsKey('findings'),
+        findings = _as<List>(j, 'findings')?.map((f) => Finding._(f)).toList(),
+        speed = _in<int>(j, 'network', 'speed_mbps'),
+        copies = _as<List>(j, 'copies')?.length,
+        events = _as<List>(j, 'events')?.map((e) => Event._(e)).toList();
 
   factory Status.parse(String text) => _parse(text, (j) {
         if (j['version'] != 1) throw FormatException('version ${j['version']}');
@@ -36,29 +52,136 @@ class Status {
   DateTime? get started => uptime == null ? null : time.subtract(uptime!);
 }
 
+/// One thing that is not fine. [text] says what, [action] what to do, or nothing.
+class Finding {
+  final Level level;
+
+  /// disk, storage, network, services, system, updates or copies.
+  final String subject;
+  final String text, action;
+  final int? bay;
+
+  /// Judged at this very moment, and not by the hourly check.
+  final bool live;
+  const Finding(this.level, this.subject, this.text, {this.action = '', this.bay, this.live = true});
+
+  Finding._(Map<String, dynamic> j)
+      : level = switch (j['level']) { 'problem' => Level.problem, 'warning' => Level.warning, _ => Level.unknown },
+        subject = j['subject'] as String,
+        text = j['text'] as String,
+        action = _as<String>(j, 'action') ?? '',
+        bay = _as<int>(j, 'bay'),
+        live = (j['key'] as String).startsWith('live-');
+
+  Finding get beforeTheStop => Finding(Level.unknown, subject, 'Before the last stop: $text', action: action, bay: bay);
+}
+
+class Event {
+  final DateTime time;
+  final String text;
+
+  Event._(Map<String, dynamic> j)
+      : time = _time(j['time'])!,
+        text = j['text'] as String;
+}
+
 class Pool {
   final String? state, activity;
   final int? used, free;
+
+  /// How many more disks can fail now without losing a file.
+  final int? canLose;
+  final int? damaged;
+  final List<String> damagedFiles;
+
+  /// Null when unknown; [neverChecked] when there was none.
+  final StorageCheck? lastCheck;
+  final bool neverChecked;
 
   Pool._(Map<String, dynamic> j)
       : state = _as<String>(j, 'state'),
         activity = _as<String>(j, 'activity'),
         used = _as<int>(j, 'used_bytes'),
-        free = _as<int>(j, 'free_bytes');
+        free = _as<int>(j, 'free_bytes'),
+        canLose = _as<int>(j, 'can_lose'),
+        damaged = _in<int>(j, 'damaged', 'count'),
+        damagedFiles = _in<List>(j, 'damaged', 'files')?.cast<String>().toList() ?? const [],
+        lastCheck = _orNone(j['last_check'], StorageCheck._),
+        neverChecked = j['last_check'] == 'none';
+}
+
+/// Every file read again, and repaired where needed ("scrub").
+class StorageCheck {
+  final DateTime end;
+  final Duration duration;
+  final int errors, repaired;
+
+  StorageCheck._(Map<String, dynamic> j)
+      : end = _time(j['end'])!,
+        duration = Duration(seconds: j['duration_s'] as int),
+        errors = j['errors'] as int,
+        repaired = j['repaired_bytes'] as int;
 }
 
 class Disk {
   final int? bay, temp, errors;
   final String? id, state;
 
+  /// What the disk says of itself, or null from a NAS that does not give it.
+  final Readings? readings;
+
   Disk._(Map<String, dynamic> j)
       : bay = _as<int>(j, 'bay'),
         id = _as<String>(j, 'id'),
         state = _as<String>(j, 'state'),
         temp = _as<int>(j, 'temp_c'),
-        errors = _as<int>(j, 'errors');
+        errors = _as<int>(j, 'errors'),
+        readings = j['read_time'] == null ? null : Readings._(j);
 
   String get name => bay != null ? 'Disk $bay' : 'Disk ${id ?? 'without a name'}';
+  bool get missing => state == 'UNAVAIL' || state == 'REMOVED';
+}
+
+class Readings {
+  final DateTime time;
+  final String model, serial;
+  final int size, hours, replaced, waiting, unreadable, cable;
+
+  /// What came in 30 days, or since [newSince] when the NAS knows less.
+  final int newSectors, newCable, errors30d;
+  final DateTime newSince;
+
+  /// Null when it was never done.
+  final DiskTest? shortTest, longTest;
+  final String? testRunning;
+
+  Readings._(Map<String, dynamic> j)
+      : time = _time(j['read_time'])!,
+        model = j['model'] as String,
+        serial = j['serial'] as String,
+        size = j['size_bytes'] as int,
+        hours = j['hours'] as int,
+        replaced = j['replaced'] as int,
+        waiting = j['waiting'] as int,
+        unreadable = j['unreadable'] as int,
+        cable = j['cable'] as int,
+        // A bad sector goes from waiting to replaced: the largest rise, not the sum.
+        newSectors = ['replaced', 'waiting', 'unreadable'].map((k) => j['new_30d'][k] as int).reduce(max),
+        newCable = j['new_30d']['cable'] as int,
+        newSince = _time(j['new_since'])!,
+        errors30d = j['errors_30d'] as int,
+        shortTest = _orNone(j['short_test'], DiskTest._),
+        longTest = _orNone(j['long_test'], DiskTest._),
+        testRunning = j['test_running'] == 'none' ? null : _as<String>(j, 'test_running');
+}
+
+class DiskTest {
+  final DateTime time;
+  final String result;
+
+  DiskTest._(Map<String, dynamic> j)
+      : time = _time(j['time'])!,
+        result = j['result'] as String;
 }
 
 /// Reply to `poweroff`: [refusal] is null when the NAS switches off.
@@ -83,73 +206,102 @@ T _parse<T>(String text, T Function(Map<String, dynamic>) build) {
 
 T? _as<T>(Map<String, dynamic> j, String key) => j[key] as T?;
 
+T? _in<T>(Map<String, dynamic> j, String group, String key) => (j[group] as Map<String, dynamic>?)?[key] as T?;
+
+/// "none" means that there is none.
+T? _orNone<T>(dynamic v, T Function(Map<String, dynamic>) build) =>
+    v == null || v == 'none' ? null : build(v as Map<String, dynamic>);
+
 DateTime? _time(dynamic s) =>
     s == null ? null : DateTime.fromMillisecondsSinceEpoch((s as int) * 1000);
 
-enum Level { good, unsure, bad }
+/// From the best to the worst.
+enum Level { good, warning, unknown, problem }
+
+Level worst(Iterable<Level> levels) => levels.fold(Level.good, (a, b) => b.index > a.index ? b : a);
 
 /// One sentence on the whole NAS, with the reasons when it is not all well.
 class Verdict {
-  final Level level;
   final String sentence;
-  final List<String> lines;
-  const Verdict(this.level, this.sentence, [this.lines = const []]);
+
+  /// The worst first.
+  final List<Finding> findings;
+
+  /// Bays whose disk has no known state, whatever the reason.
+  final Set<int?> _dark;
+  Verdict._(this.sentence, this.findings, this._dark);
+
+  Level get level => worst(findings.map((f) => f.level));
+  Level bay(int? bay) =>
+      worst([if (_dark.contains(bay)) Level.unknown, ...findings.where((f) => f.bay == bay).map((f) => f.level)]);
+  Level subject(String subject) => worst(findings.where((f) => f.subject == subject).map((f) => f.level));
 
   /// "All is well" only when everything was checked, recently, and is fine.
   factory Verdict.of(Status s) {
     final checked = s.problemsChecked, started = s.started;
+    final age = checked == null ? null : s.time.difference(checked);
     final beforeStart = checked != null && started != null && checked.isBefore(started);
-    final reported = s.problems ?? const <String>[];
+    final (stale, why) = checked == null || started == null || beforeStart
+        ? ('Not checked since the start', 'The NAS checks itself just after it starts.')
+        : age! > const Duration(hours: 2) || age < const Duration(minutes: -1)
+            ? ('The last check is too old', 'The NAS should check itself every hour.')
+            : (null, '');
 
-    final faults = [
-      if (!beforeStart) ...reported,
-      if (s.pool?.state case final state? when state != 'ONLINE') 'The storage ${zfsState(state)}.',
-      for (final d in s.disks ?? const <Disk>[]) ?diskFault(d, s.tempAlert),
+    final all = [
+      for (final f in s.findings ?? _judge(s)) beforeStart && !f.live ? f.beforeTheStop : f,
     ];
-    if (faults.isNotEmpty) {
-      return Verdict(Level.bad, faults.length == 1 ? 'One problem' : '${faults.length} problems', faults);
-    }
+    if (stale != null) all.add(Finding(Level.unknown, 'services', why));
+    // What the NAS did not notice that it does not know.
+    if (all.isEmpty) all.addAll(_unknown(s));
+    all.sort((a, b) => b.level.index - a.level.index);
 
-    if (checked == null || started == null || beforeStart) {
-      return Verdict(Level.unsure, 'Not checked since the start', [
-        'The NAS checks itself a few minutes after it starts.',
-        for (final p in reported) 'Before the last stop: $p',
-      ]);
-    }
-    final age = s.time.difference(checked);
-    if (age > const Duration(hours: 2) || age < const Duration(minutes: -1)) {
-      return Verdict(Level.unsure, 'The last check is too old', ['The NAS should check itself every hour.']);
-    }
-
-    final disks = s.disks ?? const <Disk>[];
-    final unknown = [
-      if (s.problems == null) 'The list of problems is unknown.',
-      if (s.pool?.state == null) 'The state of the storage is unknown.',
-      if (disks.isEmpty) 'The disks are unknown.',
-      if (s.tempAlert == null) 'The temperature limit is unknown.',
-      for (final d in disks)
-        if (d.state == null || d.errors == null)
-          '${d.name}: state unknown.'
-        else if (d.temp == null)
-          '${d.name}: temperature unknown.',
-    ];
-    if (unknown.isNotEmpty) return Verdict(Level.unsure, 'Not everything could be checked', unknown);
-    return const Verdict(Level.good, 'All is well');
+    final n = all.where((f) => f.level == Level.problem).length;
+    return Verdict._(
+        switch (worst(all.map((f) => f.level))) {
+          Level.problem => n == 1 ? 'One problem' : '$n problems',
+          Level.unknown => stale ?? 'Not everything could be checked',
+          Level.warning => all.length == 1 ? 'One thing to look at' : '${all.length} things to look at',
+          Level.good => 'All is well',
+        },
+        all,
+        {for (final d in s.disks ?? const <Disk>[]) if (d.state == null) d.bay});
   }
 }
 
+/// For a NAS that does not judge itself: it only gives sentences.
+List<Finding> _judge(Status s) => s.judgesItself
+    ? const []
+    : [
+        for (final p in s.problems ?? const <String>[]) Finding(Level.problem, 'system', p, live: false),
+        if (s.pool?.state case final state? when state != 'ONLINE')
+          Finding(Level.problem, 'storage', 'The storage ${_zfsState(state)}.'),
+        for (final d in s.disks ?? const <Disk>[])
+          if (_fault(d, s.tempAlert) case final fault?) Finding(Level.problem, 'disk', fault, bay: d.bay),
+      ];
+
+List<Finding> _unknown(Status s) => [
+      if (s.judgesItself ? s.findings == null : s.problems == null)
+        const Finding(Level.unknown, 'services', 'The list of problems is unknown.'),
+      if (s.pool?.state == null) const Finding(Level.unknown, 'storage', 'The state of the storage is unknown.'),
+      if (s.disks?.isEmpty ?? true) const Finding(Level.unknown, 'disk', 'The disks are unknown.'),
+      if (s.tempAlert == null) const Finding(Level.unknown, 'disk', 'The temperature limit is unknown.'),
+      for (final d in s.disks ?? const <Disk>[])
+        if (d.state == null || d.errors == null)
+          Finding(Level.unknown, 'disk', '${d.name}: state unknown.', bay: d.bay)
+        else if (d.temp == null)
+          Finding(Level.unknown, 'disk', '${d.name}: temperature unknown.', bay: d.bay),
+    ];
+
 /// The states of ZFS, in plain words.
-String zfsState(String state) => switch (state) {
-      'ONLINE' => 'is online',
+String _zfsState(String state) => switch (state) {
       'DEGRADED' => 'works, but without all its protection',
       'FAULTED' => 'has failed',
       'UNAVAIL' || 'REMOVED' => 'is missing',
       _ => 'is ${state.toLowerCase()}',
     };
 
-/// What is wrong with a disk, or null.
-String? diskFault(Disk d, int? limit) {
-  if (d.state case final state? when state != 'ONLINE') return '${d.name} ${zfsState(state)}.';
+String? _fault(Disk d, int? limit) {
+  if (d.state case final state? when state != 'ONLINE') return '${d.name} ${_zfsState(state)}.';
   if (d.errors case final n? when n > 0) return '${d.name} has $n ${n == 1 ? 'error' : 'errors'}.';
   if (d.temp case final t? when limit != null && t >= limit) return '${d.name} is hot: $t °C.';
   return null;

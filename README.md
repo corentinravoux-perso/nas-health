@@ -21,11 +21,15 @@ Over SSH, with one key per device. The account on the NAS accepts two words and 
 
 | Word | Reply |
 |---|---|
-| `status` | one JSON object: problems, storage, disks, last snapshot, updates |
+| `status` | one JSON object: what the NAS finds wrong, storage, disks, updates, last events |
 | `poweroff` | `{"ok": true}`, or `{"ok": false, "reason": "…"}` |
 
 These limits are set in the SSH server of the NAS, so a stolen device can do no more. Waking up
 uses a magic packet on the home network, without SSH.
+
+The NAS judges its own state, and the app shows it: a problem in red, a warning in amber, what is unknown
+in grey. A tap on a disk of the drawing opens its page: bad sectors, cable errors, self-tests, age, and
+what to do.
 
 The app says "All is well" only when the NAS checked itself recently, since its last start, and
 every value is known and fine. When nothing answers, it does not claim that the NAS is off.

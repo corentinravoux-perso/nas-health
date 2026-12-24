@@ -7,8 +7,10 @@
 #   tool/fake-nas add "<key line>"  accept the public key of a device
 #   tool/fake-nas fingerprint       what the app must show at setup
 #   tool/fake-nas stop              switch it off
+#   tool/fake-nas say <scene>       print a status, without a server
 #
-# Scenes: fine unchecked hot failed repair refuses garbage
+# Scenes: fine ageing missing failed warning unknown unchecked hot repair checking damaged abrupt
+#         old (a NAS from before app 1.2) refuses garbage
 #
 # It accepts nobody but the user who runs it, so build the app with
 #   --dart-define=NAS_USER=$USER
@@ -22,28 +24,127 @@ self="$(readlink -f "$0")"
 stop() { [ ! -f "$dir/pid" ] || { kill "$(cat "$dir/pid")" 2>/dev/null || true; rm -f "$dir/pid"; }; }
 
 status() {
-  local now up=7200 checked problems='[]' state=ONLINE activity=null
-  local d2='"state": "ONLINE", "temp_c": 42, "errors": 0'
-  now=$(date +%s); checked=$((now - 600))
-  case "$scene" in
-    unchecked) up=90 ;;
-    hot) d2='"state": "ONLINE", "temp_c": 54, "errors": 0' ;;
-    failed) state=DEGRADED; d2='"state": "UNAVAIL", "temp_c": null, "errors": 12'
-            problems='["The storage has a problem: sudo zpool status"]' ;;
-    repair) state=DEGRADED; activity='"Repair: 34 % done, 1 h 10 left"' ;;
-    garbage) echo 'Segmentation fault'; return ;;
-  esac
-  cat <<JSON
-{"version": 1, "time": $now, "uptime_s": $up, "mac": "02:00:00:00:00:01",
- "problems": $problems, "problems_checked": $checked,
- "pool": {"name": "tank", "state": "$state", "used_bytes": 612000000000, "free_bytes": 1948000000000, "activity": $activity},
- "disks": [{"bay": 1, "id": "ata-one", "state": "ONLINE", "temp_c": 41, "errors": 0},
-           {"bay": 2, "id": "ata-two", $d2},
-           {"bay": 3, "id": "ata-three", "state": "ONLINE", "temp_c": 43, "errors": 0},
-           {"bay": 4, "id": "ata-four", "state": "ONLINE", "temp_c": 41, "errors": 0}],
- "temp_alert_c": 50,
- "last_snapshot": $((now - 720)), "updates_pending": 0, "restart_needed": false}
-JSON
+  python3 - "$scene" <<'PY'
+import json, sys, time
+
+scene, now, day = sys.argv[1], int(time.time()), 86400
+if scene == "garbage":
+    sys.exit(print("Segmentation fault"))
+
+
+def disk(bay, temp, cable):
+    return {"bay": bay, "id": f"ata-{bay}", "state": "ONLINE", "temp_c": temp, "errors": 0,
+            "read_time": now - 600, "model": "FAKE DISK 7K1000", "serial": f"FAKE000{bay}", "size_bytes": 1000204886016,
+            "smart_ok": True, "hours": 44705 - bay, "replaced": int(bay == 3), "waiting": 0, "unreadable": 0, "cable": cable,
+            "new_30d": {"replaced": 0, "waiting": 0, "unreadable": 0, "cable": 0}, "new_since": now - 31 * day,
+            "errors_30d": 0, "short_test": {"time": now - 4 * day, "result": "passed"}, "long_test": "none",
+            "test_running": "none"}
+
+
+disks = [disk(1, 41, 4), disk(2, 42, 3), disk(3, 43, 5), disk(4, 41, 4)]
+pool = {"name": "tank", "state": "ONLINE", "used_bytes": 612 * 10**9, "free_bytes": 1948 * 10**9, "activity": None,
+        "can_lose": 1, "damaged": {"count": 0, "files": []},
+        "last_check": {"end": now - 9 * day, "duration_s": 8040, "errors": 0, "repaired_bytes": 0}}
+found, events = [], [{"time": now - 7200, "kind": "start", "text": "Started."}]
+s = {"version": 1, "time": now, "uptime_s": 7200, "mac": "02:00:00:00:00:01", "findings": found,
+     "problems_checked": now - 600, "pool": pool, "disks": disks, "temp_alert_c": 50, "last_snapshot": now - 720,
+     "updates_pending": 0, "restart_needed": False,
+     "updates": {"security": 0, "last_ok": now - 7000, "restart_safe": True},
+     "system": {"smart_ok": True, "media_errors": 0, "wear_percent": 1, "spare_percent": 100, "temp_c": 38,
+                "size_bytes": 126 * 10**9, "free_bytes": 110 * 10**9, "clock_ok": True, "last_stop": "normal"},
+     "network": {"speed_mbps": 2500, "expected_mbps": 2500, "wake_ready": True},
+     "services": [{"name": "Disk watching", "active": True}, {"name": "Snapshots", "active": True}],
+     "alerts": {"last_ok": now - 3 * day, "last_failed": "none"}, "copies": [], "restore_test": "none", "events": events}
+
+
+def find(key, level, subject, text, action="", bay=None):
+    found.append({"key": key, "level": level, "subject": subject, "text": text, "action": action,
+                  **({"bay": bay} if bay else {})})
+    events.append({"time": now - 600, "kind": "found", "text": text})
+
+
+def ageing():
+    disks[1].update(replaced=4, waiting=2, new_30d={"replaced": 3, "waiting": 2, "unreadable": 0, "cable": 0})
+    find("disk-2-sectors", "problem", "disk", "Disk 2 has 3 new bad sectors in 30 days.",
+         "It is wearing out. Plan its replacement by a disk of at least 1 TB.", 2)
+
+
+def missing():
+    disks[1].update(state="REMOVED", temp_c=None, read_time=now - 5 * day)
+    pool.update(state="DEGRADED", can_lose=0)
+    find("live-disk-2", "problem", "disk", "Disk 2 is missing.", "Switch the NAS off, take the disk out, push it back in "
+         "firmly and start again. If it is still missing, replace it by a disk of at least 1 TB.", 2)
+
+
+def warning():
+    disks[1].update(cable=9, new_30d={"replaced": 0, "waiting": 0, "unreadable": 0, "cable": 6})
+    find("disk-2-cable", "warning", "disk", "Disk 2 had 6 cable errors in 30 days.",
+         "Its contact may be bad: switch the NAS off, take the disk out and push it back in firmly.", 2)
+
+
+def unknown():
+    disks[2]["temp_c"] = None
+    find("live-disk-3-hot", "unknown", "disk", "Disk 3 does not give its temperature.", "", 3)
+
+
+def unchecked():
+    s.update(uptime_s=40)
+    pool.pop("last_check"), pool.pop("damaged")
+
+
+def hot():
+    disks[1]["temp_c"] = 54
+    find("live-disk-2-hot", "problem", "disk", "Disk 2 is hot: 54 °C.", "Check that air can enter at the back of the NAS.", 2)
+
+
+def failed():
+    missing()
+    disks[1].update(state="FAULTED")
+    found[0].update(text="Disk 2 has failed.", action="Replace it by a disk of at least 1 TB.")
+    find("disk-3-sectors", "warning", "disk", "Disk 3 has 2 bad sectors, stable for now.",
+         "To stop this warning until it gets worse, on the NAS: sudo nas-record accept 3", 3)
+    find("live-network", "warning", "network", "The network runs at 100 Mb/s instead of 2500.",
+         "Unplug the cable at both ends and plug it back in, or try another cable.")
+    disks[2]["waiting"] = 2
+    s["network"]["speed_mbps"] = 100
+    s.update(updates_pending=3, restart_needed=True)
+
+
+def repair():
+    pool.update(state="DEGRADED", can_lose=0, activity="Repair: 34 % done, 1 h 10 left")
+    find("live-storage", "problem", "storage", "The storage is being repaired.",
+         "Leave the NAS on: until this is finished, another disk failure would lose files.")
+
+
+def damaged():
+    pool.update(damaged={"count": 2, "files": ["/tank/media/photos/été 2019/plage.jpg", "/tank/media/films/old.mkv"]})
+    pool["last_check"].update(errors=2, repaired_bytes=4096, end=now - day)
+    find("storage-damaged", "problem", "storage", "2 damaged files.",
+         "Restore them from a snapshot or a copy.")
+
+
+def checking():
+    pool["activity"] = "Monthly check: 34 % done, 1 h 10 left"
+
+
+def abrupt():
+    s["system"]["last_stop"] = "abrupt"
+    find("last-stop", "warning", "system", "The last stop was not normal.",
+         "After a power cut, nothing to do. Otherwise the NAS crashed: watch whether it happens again.")
+
+
+def old():
+    """Before app 1.2."""
+    for k in ("findings", "updates", "system", "network", "services", "alerts", "copies", "restore_test", "events"):
+        del s[k]
+    s.update(pool={k: pool[k] for k in ("name", "state", "used_bytes", "free_bytes", "activity")},
+             disks=[{k: d[k] for k in ("bay", "id", "state", "temp_c", "errors")} for d in disks])
+
+
+{**globals(), "fine": lambda: None, "refuses": lambda: None}[scene]()
+s["problems"] = [f["text"] for f in found]
+print(json.dumps(s, ensure_ascii=False))
+PY
 }
 
 case "${1:-}" in
@@ -63,6 +164,7 @@ case "${1:-}" in
     echo $! > "$dir/pid"
     for _ in $(seq 50); do grep -q 'Server listening' "$dir/log" && exit 0; sleep 0.1; done
     cat "$dir/log" >&2; exit 1 ;;
+  say) scene=$2; status ;;
   scene) echo "$2" > "$dir/scene" ;;
   add) echo "$2" >> "$dir/keys" ;;
   fingerprint) ssh-keygen -lf "$dir/host.pub" | cut -d' ' -f2 ;;
@@ -79,5 +181,5 @@ case "${1:-}" in
         setsid bash -c "sleep 3; '$self' stop" </dev/null >/dev/null 2>&1 & ;;
       *) exit 2 ;;
     esac ;;
-  *) sed -n '2,17p' "$self"; exit 2 ;;
+  *) sed -n '2,19p' "$self"; exit 2 ;;
 esac
