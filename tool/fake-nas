@@ -10,7 +10,7 @@
 #   tool/fake-nas say <scene>       print a status, without a server
 #
 # Scenes: fine ageing missing failed warning unknown unchecked hot repair checking damaged abrupt
-#         old (a NAS from before app 1.2) refuses garbage
+#         copies old (a NAS from before app 1.2) refuses garbage
 #
 # It accepts nobody but the user who runs it, so build the app with
 #   --dart-define=NAS_USER=$USER
@@ -45,7 +45,11 @@ disks = [disk(1, 41, 4), disk(2, 42, 3), disk(3, 43, 5), disk(4, 41, 4)]
 pool = {"name": "tank", "state": "ONLINE", "used_bytes": 612 * 10**9, "free_bytes": 1948 * 10**9, "activity": None,
         "can_lose": 1, "damaged": {"count": 0, "files": []},
         "last_check": {"end": now - 9 * day, "duration_s": 8040, "errors": 0, "repaired_bytes": 0}}
-found, events = [], [{"time": now - 7200, "kind": "start", "text": "Started."}]
+found, events = [], [{"time": now - ago, "kind": kind, "text": text} for ago, kind, text in (
+    (9 * day, "info", "Storage check finished, 0 errors."), (3 * day + 9000, "start", "Started."),
+    (3 * day + 5400, "found", "The network runs at 100 Mb/s instead of 2500."),
+    (3 * day + 1800, "solved", "The network runs at 100 Mb/s instead of 2500."), (3 * day, "stop", "Switched off."),
+    (7200, "start", "Started."))]
 s = {"version": 1, "time": now, "uptime_s": 7200, "mac": "02:00:00:00:00:01", "findings": found,
      "problems_checked": now - 600, "pool": pool, "disks": disks, "temp_alert_c": 50, "last_snapshot": now - 720,
      "updates_pending": 0, "restart_needed": False,
@@ -53,7 +57,9 @@ s = {"version": 1, "time": now, "uptime_s": 7200, "mac": "02:00:00:00:00:01", "f
      "system": {"smart_ok": True, "media_errors": 0, "wear_percent": 1, "spare_percent": 100, "temp_c": 38,
                 "size_bytes": 126 * 10**9, "free_bytes": 110 * 10**9, "clock_ok": True, "last_stop": "normal"},
      "network": {"speed_mbps": 2500, "expected_mbps": 2500, "wake_ready": True},
-     "services": [{"name": "Disk watching", "active": True}, {"name": "Snapshots", "active": True}],
+     "services": [{"name": n, "active": True} for n in (
+         "Disk watching", "Storage watching", "Snapshots", "Hourly check", "Monthly storage check", "Automatic updates",
+         "Switch-off from the app")],
      "alerts": {"last_ok": now - 3 * day, "last_failed": "none"}, "copies": [], "restore_test": "none", "events": events}
 
 
@@ -131,6 +137,13 @@ def abrupt():
     s["system"]["last_stop"] = "abrupt"
     find("last-stop", "warning", "system", "The last stop was not normal.",
          "After a power cut, nothing to do. Otherwise the NAS crashed: watch whether it happens again.")
+
+
+def copies():
+    s["copies"] = [{"name": "usb-disk", "max_days": 30, "last_ok": now - 4 * day, "last_failed": "never", "bytes": 580 * 10**9},
+                   {"name": "parents", "max_days": 7, "last_ok": now - 12 * day, "last_failed": "never", "bytes": 210 * 10**9}]
+    s["restore_test"] = {"time": now - 20 * day, "ok": True}
+    find("copy-parents", "warning", "copies", "The copy to parents is late.", "Run it, or plug its disk in.")
 
 
 def old():

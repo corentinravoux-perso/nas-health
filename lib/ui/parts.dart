@@ -198,6 +198,29 @@ class SpaceBar extends StatelessWidget {
   }
 }
 
+/// What is no longer true for sure has no colour.
+class Greyed extends StatelessWidget {
+  final bool grey;
+  final Widget child;
+  const Greyed(this.grey, {super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => ColorFiltered(
+        colorFilter: grey
+            ? const ColorFilter.matrix([
+                .18, .61, .06, 0, 0, //
+                .18, .61, .06, 0, 0,
+                .18, .61, .06, 0, 0,
+                0, 0, 0, 1, 0,
+              ])
+            : const ColorFilter.mode(Colors.transparent, BlendMode.dst),
+        child: child,
+      );
+}
+
+String speed(int megabits) =>
+    megabits >= 1000 ? '${megabits / 1000} Gb/s'.replaceFirst('.0 ', ' ') : '$megabits Mb/s';
+
 String count(int v, String unit) => '$v $unit${v == 1 ? '' : 's'}';
 
 String span(Duration d) {

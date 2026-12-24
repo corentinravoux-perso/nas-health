@@ -10,7 +10,10 @@ class NasFront extends StatefulWidget {
   final Status? status;
   final Power power;
   final void Function(int bay)? onBay;
-  const NasFront({super.key, this.status, required this.power, this.onBay});
+
+  /// The bay whose page is open beside.
+  final int? chosen;
+  const NasFront({super.key, this.status, required this.power, this.onBay, this.chosen});
 
   @override
   State<NasFront> createState() => _NasFrontState();
@@ -124,7 +127,8 @@ class _NasFrontState extends State<NasFront> with TickerProviderStateMixin {
         builder: (context, _) {
           final light = level == null ? 0.0 : Interval(bay * .15 - .15, bay * .15 + .3, curve: Curves.easeOut).transform(_lit.value);
           return CustomPaint(
-            painter: _TrayPainter(Color.lerp(_unlit, color, light)!, light, touch, alert: (level ?? Level.good) != Level.good),
+            painter: _TrayPainter(Color.lerp(_unlit, color, light)!, light, touch,
+              alert: (level ?? Level.good) != Level.good, chosen: widget.chosen == bay),
             child: Padding(
               padding: EdgeInsets.fromLTRB(2.3 * u, 1.9 * u, 2.3 * u, 2.3 * u),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -279,8 +283,8 @@ class _TrayPainter extends CustomPainter {
   final _TouchState touch;
 
   /// The edge of a tray that needs a look takes the colour of its light.
-  final bool alert;
-  _TrayPainter(this.led, this.light, this.touch, {required this.alert});
+  final bool alert, chosen;
+  _TrayPainter(this.led, this.light, this.touch, {required this.alert, required this.chosen});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -292,7 +296,7 @@ class _TrayPainter extends CustomPainter {
             r,
             touch.pressed
                 ? const [Color(0xFF20282C), Color(0xFF283136)]
-                : touch.hovered || touch.focused
+                : touch.hovered || touch.focused || chosen
                     ? const [Color(0xFF3B474E), Color(0xFF293338)]
                     : const [Color(0xFF2F393F), Color(0xFF20282C)]));
     canvas.drawRRect(
@@ -301,11 +305,15 @@ class _TrayPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = w * .016);
 
-    if (alert || touch.focused) {
+    if (alert || chosen || touch.focused) {
       canvas.drawRRect(
           tray.deflate(w * .014),
           Paint()
-            ..color = touch.focused ? Palette.focus : led.withValues(alpha: .75 * light)
+            ..color = touch.focused
+                ? Palette.focus
+                : chosen
+                    ? Palette.ink
+                    : led.withValues(alpha: .75 * light)
             ..style = PaintingStyle.stroke
             ..strokeWidth = w * .028);
     }
@@ -334,7 +342,7 @@ class _TrayPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_TrayPainter old) =>
-      old.led != led || old.light != light || old.touch != touch || old.alert != alert;
+      old.led != led || old.light != light || old.touch != touch || old.alert != alert || old.chosen != chosen;
 }
 
 class _PowerPainter extends CustomPainter {

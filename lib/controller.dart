@@ -26,6 +26,9 @@ class NasController extends ChangeNotifier {
   String? storageError;
 
   Status? status;
+
+  /// The last one that came, kept on the device: what is shown, dated, when the NAS is off.
+  Status? last;
   NasException? trouble;
 
   /// Whether this device is on the home network range; only known in silence.
@@ -76,6 +79,11 @@ class NasController extends ChangeNotifier {
       phase = Phase.storageLocked;
       return _tell();
     }
+    try {
+      if (await store.readLast() case final text?) last = Status.parse(text);
+    } catch (_) {
+      // Only a memory: without it, the app works the same.
+    }
     phase = setup!.complete ? Phase.home : Phase.setup;
     _tell();
     if (phase == Phase.home) await refresh();
@@ -110,7 +118,7 @@ class NasController extends ChangeNotifier {
     _timer?.cancel();
     _refreshing = null;
     work = Work.none;
-    status = trouble = note = null;
+    status = last = trouble = note = null;
   }
 
   Future<void> _save(Setup s) async {
@@ -154,7 +162,8 @@ class NasController extends ChangeNotifier {
     try {
       final reply = await clientFor(address).status(s.key, s.hostKey!);
       if (turn != _turn) return false;
-      status = reply;
+      status = last = reply;
+      unawaited(store.writeLast(reply.raw).catchError((_) {}));
       trouble = null;
       if (reply.mac != null && reply.mac != s.mac) {
         // If the storage is locked just now, the next status will do.

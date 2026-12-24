@@ -25,6 +25,11 @@ class Setup {
 abstract interface class SetupStore {
   Future<Setup?> read();
   Future<void> write(Setup s);
+  /// The last status, to show it when the NAS is off.
+  Future<String?> readLast();
+  Future<void> writeLast(String status);
+
+  /// Everything, the last status too.
   Future<void> delete();
 }
 
@@ -33,7 +38,7 @@ abstract interface class SetupStore {
 /// A storage that cannot be read throws. It must never look like an empty one,
 /// or a new key would replace the one the NAS knows.
 class SecureStore implements SetupStore {
-  static const _entry = 'setup';
+  static const _entry = 'setup', _last = 'last';
   final _storage = const FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false));
 
   @override
@@ -50,16 +55,30 @@ class SecureStore implements SetupStore {
       value: jsonEncode({'key': s.key, 'address': s.address, 'host_key': s.hostKey, 'mac': s.mac}));
 
   @override
-  Future<void> delete() => _storage.delete(key: _entry);
+  Future<String?> readLast() => _storage.read(key: _last);
+
+  @override
+  Future<void> writeLast(String status) => _storage.write(key: _last, value: status);
+
+  @override
+  Future<void> delete() async {
+    await _storage.delete(key: _last);
+    await _storage.delete(key: _entry);
+  }
 }
 
 class MemoryStore implements SetupStore {
   Setup? setup;
+  String? last;
   MemoryStore([this.setup]);
   @override
   Future<Setup?> read() async => setup;
   @override
   Future<void> write(Setup s) async => setup = s;
   @override
-  Future<void> delete() async => setup = null;
+  Future<String?> readLast() async => last;
+  @override
+  Future<void> writeLast(String status) async => last = status;
+  @override
+  Future<void> delete() async => setup = last = null;
 }

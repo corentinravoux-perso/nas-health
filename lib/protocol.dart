@@ -4,6 +4,8 @@ import 'dart:math';
 /// The replies of the NAS. A value the NAS does not know is null here too, and
 /// a reply of the wrong shape throws a [FormatException].
 class Status {
+  /// The reply itself, to keep it on the device.
+  final String raw;
   final DateTime time;
   final Duration? uptime;
   final String? mac;
@@ -14,18 +16,23 @@ class Status {
   final int? tempAlert;
   final DateTime? lastSnapshot;
   final int? updatesPending;
-  final bool? restartNeeded, restartSafe;
+  final bool? restartNeeded;
 
   /// What the NAS says of itself. Without them, it is one from before app 1.2.
   final List<Finding>? findings;
   final bool judgesItself;
-  final int? speed;
+  final Machine? machine;
+  final Network? network;
+  final Updates? updates;
+  final List<Service>? services;
+  final Alerts? alerts;
 
-  /// How many copies outside the NAS are declared.
-  final int? copies;
+  /// Copies outside the NAS.
+  final List<Copy>? copies;
+  final RestoreTest? restoreTest;
   final List<Event>? events;
 
-  Status._(Map<String, dynamic> j)
+  Status._(Map<String, dynamic> j, this.raw)
       : time = _time(j['time'])!,
         uptime = _as<int>(j, 'uptime_s') == null ? null : Duration(seconds: j['uptime_s']),
         mac = _as<String>(j, 'mac'),
@@ -37,16 +44,20 @@ class Status {
         lastSnapshot = _time(j['last_snapshot']),
         updatesPending = _as<int>(j, 'updates_pending'),
         restartNeeded = _as<bool>(j, 'restart_needed'),
-        restartSafe = _in<bool>(j, 'updates', 'restart_safe'),
         judgesItself = j.containsKey('findings'),
         findings = _as<List>(j, 'findings')?.map((f) => Finding._(f)).toList(),
-        speed = _in<int>(j, 'network', 'speed_mbps'),
-        copies = _as<List>(j, 'copies')?.length,
+        machine = _orNone(j['system'], Machine._),
+        network = _orNone(j['network'], Network._),
+        updates = _orNone(j['updates'], Updates._),
+        services = _as<List>(j, 'services')?.map((e) => Service._(e)).toList(),
+        alerts = _orNone(j['alerts'], Alerts._),
+        copies = _as<List>(j, 'copies')?.map((e) => Copy._(e)).toList(),
+        restoreTest = _orNone(j['restore_test'], RestoreTest._),
         events = _as<List>(j, 'events')?.map((e) => Event._(e)).toList();
 
   factory Status.parse(String text) => _parse(text, (j) {
         if (j['version'] != 1) throw FormatException('version ${j['version']}');
-        return Status._(j);
+        return Status._(j, text);
       });
 
   DateTime? get started => uptime == null ? null : time.subtract(uptime!);
@@ -76,12 +87,100 @@ class Finding {
   Finding get beforeTheStop => Finding(Level.unknown, subject, 'Before the last stop: $text', action: action, bay: bay);
 }
 
+/// The NAS without its disks: the SSD it starts from, its clock, its last stop.
+class Machine {
+  final bool? healthy, clockOk;
+  final int? errors, wear, temp, size, free;
+
+  /// normal, abrupt or unknown.
+  final String? lastStop;
+
+  Machine._(Map<String, dynamic> j)
+      : healthy = _as<bool>(j, 'smart_ok'),
+        clockOk = _as<bool>(j, 'clock_ok'),
+        errors = _as<int>(j, 'media_errors'),
+        wear = _as<int>(j, 'wear_percent'),
+        temp = _as<int>(j, 'temp_c'),
+        size = _as<int>(j, 'size_bytes'),
+        free = _as<int>(j, 'free_bytes'),
+        lastStop = _as<String>(j, 'last_stop');
+}
+
+class Network {
+  final int? speed, expected;
+  final bool? wakeReady;
+
+  Network._(Map<String, dynamic> j)
+      : speed = _as<int>(j, 'speed_mbps'),
+        expected = _as<int>(j, 'expected_mbps'),
+        wakeReady = _as<bool>(j, 'wake_ready');
+}
+
+class Updates {
+  final int? security;
+  final bool? restartSafe;
+
+  /// The last time the list of updates was downloaded.
+  final DateTime? listed;
+
+  Updates._(Map<String, dynamic> j)
+      : security = _as<int>(j, 'security'),
+        restartSafe = _as<bool>(j, 'restart_safe'),
+        listed = _when(j['last_ok']);
+}
+
+class Service {
+  final String name;
+  final bool active;
+
+  Service._(Map<String, dynamic> j)
+      : name = j['name'] as String,
+        active = j['active'] as bool;
+}
+
+/// Messages to the phone.
+class Alerts {
+  final DateTime? sent, failed;
+
+  Alerts._(Map<String, dynamic> j)
+      : sent = _when(j['last_ok']),
+        failed = _when(j['last_failed']);
+}
+
+class Copy {
+  final String name;
+  final int maxDays, size;
+
+  /// Null when it never happened.
+  final DateTime? done, failed;
+
+  Copy._(Map<String, dynamic> j)
+      : name = j['name'] as String,
+        maxDays = j['max_days'] as int,
+        size = j['bytes'] as int,
+        done = _when(j['last_ok']),
+        failed = _when(j['last_failed']);
+}
+
+class RestoreTest {
+  final DateTime time;
+  final bool ok;
+
+  RestoreTest._(Map<String, dynamic> j)
+      : time = _time(j['time'])!,
+        ok = j['ok'] as bool;
+}
+
 class Event {
   final DateTime time;
   final String text;
 
+  /// found, solved, start, stop, alert or info.
+  final String kind;
+
   Event._(Map<String, dynamic> j)
       : time = _time(j['time'])!,
+        kind = j['kind'] as String,
         text = j['text'] as String;
 }
 
@@ -211,6 +310,9 @@ T? _in<T>(Map<String, dynamic> j, String group, String key) => (j[group] as Map<
 /// "none" means that there is none.
 T? _orNone<T>(dynamic v, T Function(Map<String, dynamic>) build) =>
     v == null || v == 'none' ? null : build(v as Map<String, dynamic>);
+
+/// "none" and "never" are no date.
+DateTime? _when(dynamic s) => s is String ? null : _time(s);
 
 DateTime? _time(dynamic s) =>
     s == null ? null : DateTime.fromMillisecondsSinceEpoch((s as int) * 1000);

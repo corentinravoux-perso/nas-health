@@ -12,9 +12,22 @@ import 'parts.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   final NasController nas;
   const HomePage(this.nas, {super.key});
+
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  NasController get nas => widget.nas;
+
+  /// On a large window, the page shown beside the machine.
+  Place? _place;
+
+  void _open(Place p) => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(nas, p)));
+  void _beside(Place? p) => setState(() => _place = p);
 
   void _settings(BuildContext context) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsPage(nas)));
@@ -43,16 +56,21 @@ class HomePage extends StatelessWidget {
             const SizedBox(width: Gap.s),
           ]),
           body: SafeArea(
-            child: LayoutBuilder(builder: (context, box) => box.maxWidth >= 720 ? _wide(context) : _narrow(context)),
+            child: LayoutBuilder(builder: (context, box) => box.maxWidth >= 1000
+                    ? _twoPanes(context)
+                    : box.maxWidth >= 720
+                        ? _wide(context)
+                        : _narrow(context)),
           ),
         ),
       );
 
   Status? get _status => nas.work == Work.waking ? null : nas.status;
 
-  Widget _front(BuildContext context) => NasFront(
+  Widget _front(void Function(Place) go, {int? chosen}) => NasFront(
       status: _status,
-      onBay: nas.work == Work.switchingOff ? null : (bay) => openDisk(context, nas, bay),
+      chosen: chosen,
+      onBay: nas.work == Work.switchingOff ? null : (bay) => go((subject: Subject.disk, bay: bay)),
       power: nas.work == Work.waking
           ? Power.waking
           : _status != null
@@ -65,7 +83,7 @@ class HomePage extends StatelessWidget {
           child: Column(children: [
             Expanded(
               child: ListView(padding: const EdgeInsets.fromLTRB(20, Gap.s, 20, Gap.xl), children: [
-                _front(context),
+                _front(_open),
                 const SizedBox(height: Gap.xl),
                 _body(context),
               ]),
@@ -79,7 +97,8 @@ class HomePage extends StatelessWidget {
       );
 
   /// The machine on the left, what it says on the right.
-  Widget _wide(BuildContext context) => Center(
+  Widget _wide(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1080),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -87,7 +106,7 @@ class HomePage extends StatelessWidget {
                 flex: 6,
                 child: SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(28, Gap.l, Gap.l, Gap.xxl),
-                    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: _front(context)))),
+                    child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: _front(_open)))),
             Expanded(
               flex: 5,
               child: SingleChildScrollView(
@@ -102,8 +121,52 @@ class HomePage extends StatelessWidget {
         ),
       );
 
+  /// A computer: the machine and its verdict stay on the left, the pages open on the right.
+  Widget _twoPanes(BuildContext context) {
+    final place = nas.status == null && nas.last == null ? null : _place;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1180),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(28, Gap.s, Gap.xl, Gap.xxl),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _front(_beside, chosen: place?.bay),
+                const SizedBox(height: Gap.xl),
+                _body(context, go: _beside, lines: false),
+                if (_action(context) case final button?) ...[const SizedBox(height: Gap.xl), button],
+              ]),
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              key: ValueKey(place?.subject),
+              padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, 28, Gap.xxl),
+              child: place == null
+                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _overview(_beside))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Row(children: [
+                        IconButton(
+                            tooltip: 'Back',
+                            icon: const Icon(Icons.arrow_back_rounded),
+                            onPressed: () => _beside(null)),
+                        const SizedBox(width: Gap.xs),
+                        Text(titleOf(place), style: Theme.of(context).appBarTheme.titleTextStyle),
+                      ]),
+                      const SizedBox(height: Gap.s),
+                      Detail(nas, place, onPlace: _beside),
+                    ]),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+
   /// One state fades into the next.
-  Widget _body(BuildContext context) {
+  Widget _body(BuildContext context, {void Function(Place)? go, bool lines = true}) {
     final say = _say();
     return AnimatedSwitcher(
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200),
@@ -112,7 +175,9 @@ class HomePage extends StatelessWidget {
       child: Column(
           key: ValueKey(say.title), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Headline(say.title, say.lines, level: say.level),
-            ..._panels(context),
+            ..._panels(context, go ?? _open),
+            if (lines)
+              for (final w in _overview(go ?? _open)) ...[const SizedBox(height: Gap.l), w],
           ]),
     );
   }
@@ -161,7 +226,7 @@ class HomePage extends StatelessWidget {
         if (s.uptime case final u?) 'on for ${span(u)}',
       ].join(', ');
 
-  List<Widget> _panels(BuildContext context) {
+  List<Widget> _panels(BuildContext context, void Function(Place) go) {
     final s = _status;
     final v = s == null || nas.work == Work.switchingOff ? null : Verdict.of(s);
     final reply = nas.trouble?.trouble == Trouble.badReply && nas.work != Work.waking ? nas.trouble!.detail ?? '' : null;
@@ -172,20 +237,31 @@ class HomePage extends StatelessWidget {
         if (nas.note case final n?) Panel(
               state: Palette.warning,
               child: SelectableText(n, style: Theme.of(context).textTheme.bodyLarge)),
-        if (v != null && v.findings.isNotEmpty) Findings(v.findings, open: (f) => _page(context, f)),
+        if (v != null && v.findings.isNotEmpty) Findings(v.findings, open: (f) => switch (placeOf(f, s!)) { null => null, final p => () => go(p) }),
         if (reply != null)
           Panel(child: SelectableText(reply.isEmpty ? '(empty reply)' : reply, style: mono)),
       ],
-      if (s != null) _Lines(nas, s, Verdict.of(s)) else if (nas.trouble == null && nas.work != Work.waking) const _Skeleton(),
     ].expand((w) => [const SizedBox(height: Gap.l), w]).toList();
   }
 
-  /// The page that says more, if there is one.
-  VoidCallback? _page(BuildContext context, Finding f) => f.bay != null
-      ? () => openDisk(context, nas, f.bay!)
-      : f.subject == 'storage'
-          ? () => openStorage(context, nas)
-          : null;
+  /// The lines, or when the NAS is off, those it gave last.
+  List<Widget> _overview(void Function(Place) go) {
+    if (nas.work == Work.waking) return const [];
+    if (nas.status case final s?) return [_Lines(s, Verdict.of(s), go)];
+    if (nas.trouble == null) return const [_Skeleton()];
+    if (nas.last case final s? when nas.trouble!.trouble == Trouble.silent) {
+      final v = Verdict.of(s);
+      return [
+        Padding(
+          padding: const EdgeInsets.only(top: Gap.s),
+          child: Text('Last seen ${at(s.time, DateTime.now())}: ${v.sentence[0].toLowerCase()}${v.sentence.substring(1)}',
+              style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: Palette.muted)),
+        ),
+        Greyed(true, child: _Lines(s, v, go)),
+      ];
+    }
+    return const [];
+  }
 
   Widget? _action(BuildContext context) {
     if (nas.work == Work.waking || nas.work == Work.switchingOff) return null;
@@ -209,7 +285,7 @@ Future<void> confirmOff(BuildContext context, NasController nas) async {
     builder: (context) => AlertDialog(
       title: const Text('Switch the NAS off?'),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (nas.status?.restartSafe == false) ...[
+        if (nas.status?.updates?.restartSafe == false) ...[
           Panel(
               state: Palette.bad,
               child: Text('The storage driver is not ready: your files may be out of reach after the next start.',
@@ -244,10 +320,10 @@ class _Say {
 
 /// The whole NAS in a few lines. Those with an arrow open a page.
 class _Lines extends StatelessWidget {
-  final NasController nas;
   final Status s;
   final Verdict v;
-  const _Lines(this.nas, this.s, this.v);
+  final void Function(Place) go;
+  const _Lines(this.s, this.v, this.go);
 
   @override
   Widget build(BuildContext context) {
@@ -259,17 +335,25 @@ class _Lines extends StatelessWidget {
       padding: EdgeInsets.zero,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         for (final (i, line) in [
-          _Line('Disks', _disks(disks), v.subject('disk'), worstBay == null ? null : () => openDisk(context, nas, worstBay)),
+          _Line('Disks', _disks(disks), v.subject('disk'), worstBay == null ? null : _to(Subject.disk, worstBay)),
           _Line('Storage', p?.free == null ? 'free space unknown' : '${bytes(p!.free!)} free', v.subject('storage'),
-              () => openStorage(context, nas),
+              _to(Subject.storage),
               pool: p, note: p?.activity),
-          if (s.copies case final n?)
-            _Line('Copies', n == 0 ? 'none outside the NAS' : count(n, 'place'), v.subject('copies'), null),
-          _Line('System', _system(), worst(['system', 'network', 'services', 'updates'].map(v.subject)), null),
-          if (last != null) _Line('Journal', '${last.text.replaceFirst(RegExp(r'\.$'), '')}, ${ago(s.time.difference(last.time)).toLowerCase()}', Level.good, null),
+          if (s.copies case final c?)
+            _Line('Copies', c.isEmpty ? 'none outside the NAS' : _copies(c), v.subject('copies'), _to(Subject.copies)),
+          _Line('System', _system(), worst(['system', 'network', 'services', 'updates'].map(v.subject)),
+              s.machine == null ? null : _to(Subject.system)),
+          if (last != null) _Line('Journal', '${last.text.replaceFirst(RegExp(r'\.$'), '')}, ${ago(s.time.difference(last.time)).toLowerCase()}', Level.good, _to(Subject.journal)),
         ].indexed) ...[if (i > 0) const Divider(indent: Gap.l, endIndent: Gap.l), line],
       ]),
     );
+  }
+
+  VoidCallback _to(Subject subject, [int? bay]) => () => go((subject: subject, bay: bay));
+
+  String _copies(List<Copy> copies) {
+    final done = copies.map((c) => c.done).nonNulls;
+    return done.isEmpty ? 'never done' : 'last one ${ago(s.time.difference(done.reduce((a, b) => a.isAfter(b) ? a : b)))}';
   }
 
   String _disks(List<Disk> disks) {
@@ -288,7 +372,7 @@ class _Lines extends StatelessWidget {
 
   String _system() => [
         if (s.restartNeeded == true) 'restart needed',
-        if (s.speed case final n?) n >= 1000 ? '${n / 1000} Gb/s'.replaceFirst('.0 ', ' ') : '$n Mb/s',
+        if (s.network?.speed case final n?) speed(n),
         switch (s.updatesPending) { null => 'updates unknown', 0 => 'no updates waiting', final n => '${count(n, 'update')} waiting' },
       ].join(', ');
 }

@@ -104,6 +104,21 @@ void main() {
     expect(s.disks!.last.readings, isNull);
   });
 
+  test('never and none are no date', () {
+    final j = reply()
+      ..addAll({
+        'copies': [
+          {'name': 'usb', 'max_days': 7, 'last_ok': 'never', 'last_failed': now, 'bytes': 0}
+        ],
+        'restore_test': 'none', 'alerts': {'last_ok': 'none', 'last_failed': 'none'}, 'updates': {'last_ok': 'never'},
+        'system': {'last_stop': 'unknown'}, 'network': {'speed_mbps': null},
+      });
+    final s = Status.parse(jsonEncode(j)), c = s.copies!.single;
+    expect((c.done, c.failed != null, s.restoreTest, s.alerts!.sent, s.updates!.listed), (null, true, null, null, null));
+    // Kept on the device, it reads the same.
+    expect(Status.parse(s.raw).time, s.time);
+  });
+
   test('a reply of the wrong shape is refused', () {
     for (final text in ['', 'oops', '[]', '{"version": 2}', '{"version": 1}', '{"version":1,"time":1,"disks":"no"}',
       '{"version":1,"time":1,"findings":[{}]}']) {

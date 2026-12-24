@@ -21,6 +21,8 @@ const print = 'SHA256:x4+o0+Ft5DAoQ+8S2kjT83OVabzmUVuHBeguAQm9rP4';
 /// What the fake NAS says in this scene.
 Status scene(String name) => Status.parse(Process.runSync('tool/fake-nas', ['say', name]).stdout);
 
+Widget page(Subject subject, NasController nas, [int? bay]) => DetailPage(nas, (subject: subject, bay: bay));
+
 NasController nas(void Function(NasController) set) {
   final c = NasController(MemoryStore())
     ..phase = Phase.home
@@ -51,15 +53,24 @@ void main() {
   final screens = <String, Widget Function()>{
     for (final s in ['fine', 'ageing', 'missing', 'failed', 'warning', 'unknown', 'unchecked', 'repair', 'damaged', 'abrupt', 'old'])
       s: () => HomePage(nas((c) => c.status = scene(s))),
-    'disk-fine': () => DiskPage(nas((c) => c.status = scene('fine')), 3),
-    'disk-ageing': () => DiskPage(nas((c) => c.status = scene('ageing')), 2),
-    'disk-missing': () => DiskPage(nas((c) => c.status = scene('missing')), 2),
-    'disk-warning': () => DiskPage(nas((c) => c.status = scene('warning')), 2),
-    'disk-old': () => DiskPage(nas((c) => c.status = scene('old')), 2),
-    'disk-silent': () => DiskPage(nas((c) => c.status = scene('ageing')), 2),
-    'storage-fine': () => StoragePage(nas((c) => c.status = scene('fine'))),
-    'storage-damaged': () => StoragePage(nas((c) => c.status = scene('damaged'))),
-    'storage-repair': () => StoragePage(nas((c) => c.status = scene('repair'))),
+    'disk-fine': () => page(Subject.disk, nas((c) => c.status = scene('fine')), 3),
+    'disk-ageing': () => page(Subject.disk, nas((c) => c.status = scene('ageing')), 2),
+    'disk-missing': () => page(Subject.disk, nas((c) => c.status = scene('missing')), 2),
+    'disk-warning': () => page(Subject.disk, nas((c) => c.status = scene('warning')), 2),
+    'disk-old': () => page(Subject.disk, nas((c) => c.status = scene('old')), 2),
+    'disk-silent': () => page(Subject.disk, nas((c) => c.status = scene('ageing')), 2),
+    'storage-fine': () => page(Subject.storage, nas((c) => c.status = scene('fine'))),
+    'storage-damaged': () => page(Subject.storage, nas((c) => c.status = scene('damaged'))),
+    'storage-repair': () => page(Subject.storage, nas((c) => c.status = scene('repair'))),
+    'copies-none': () => page(Subject.copies, nas((c) => c.status = scene('fine'))),
+    'copies-late': () => page(Subject.copies, nas((c) => c.status = scene('copies'))),
+    'system-fine': () => page(Subject.system, nas((c) => c.status = scene('fine'))),
+    'system-failed': () => page(Subject.system, nas((c) => c.status = scene('failed'))),
+    'journal': () => page(Subject.journal, nas((c) => c.status = scene('ageing'))),
+    'silent-last': () => HomePage(nas((c) => c
+      ..last = scene('ageing')
+      ..trouble = const NasException(Trouble.silent)
+      ..atHome = true)),
     'refused': () => HomePage(nas((c) => c
       ..status = scene('fine')
       ..note = 'The NAS refused to switch off. A repair of the storage is in progress.')),
@@ -95,13 +106,18 @@ void main() {
         await t.pump();
         await t.pump(const Duration(seconds: 1));
         if (name.startsWith('disk-silent')) {
-          final page = t.widget<DiskPage>(find.byType(DiskPage)).nas;
+          final page = t.widget<DetailPage>(find.byType(DetailPage)).nas;
           page
+            ..last = page.status
             ..status = null
             ..trouble = const NasException(Trouble.silent)
             ..visible = false
             ..notifyListeners(); // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
           await t.pump();
+        }
+        if (name == 'failed-wide' || name == 'silent-last-wide') {
+          await t.tap(find.text('Disks'));
+          await t.pumpAndSettle();
         }
         if (name.startsWith('confirm')) {
           await t.tap(find.text('Switch off'));
@@ -114,10 +130,10 @@ void main() {
       });
 
   screens.forEach((name, screen) => render(name, screen, const Size(412, 900)));
-  for (final name in ['fine', 'failed', 'silent-home', 'setup-compare', 'disk-ageing']) {
+  for (final name in ['fine', 'failed', 'silent-home', 'setup-compare', 'silent-last', 'warning', 'system-failed']) {
     render('$name-wide', screens[name]!, const Size(1180, 760));
   }
-  for (final name in ['fine', 'failed', 'disk-ageing', 'storage-damaged']) {
+  for (final name in ['fine', 'failed', 'disk-ageing', 'storage-damaged', 'system-failed', 'journal']) {
     render('$name-small', screens[name]!, const Size(360, 740));
     render('$name-large-text', screens[name]!, const Size(360, 740), textScale: 1.3);
     render('$name-landscape', screens[name]!, const Size(800, 360));
