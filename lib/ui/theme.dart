@@ -59,6 +59,8 @@ ThemeData buildTheme() {
     brightness: Brightness.dark,
     // The computer layout sets its own.
     visualDensity: VisualDensity.standard,
+    // The default one of Flutter fades the whole page, and closing pages with it kills the Android emulator.
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {TargetPlatform.android: OpenUpwardsPageTransitionsBuilder()}),
     fontFamily: 'Barlow',
     scaffoldBackgroundColor: Palette.ground,
     colorScheme: const ColorScheme.dark(
