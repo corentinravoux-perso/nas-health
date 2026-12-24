@@ -43,7 +43,7 @@ def disk(bay, temp, cable):
 
 disks = [disk(1, 41, 4), disk(2, 42, 3), disk(3, 43, 5), disk(4, 41, 4)]
 pool = {"name": "tank", "state": "ONLINE", "used_bytes": 612 * 10**9, "free_bytes": 1948 * 10**9, "activity": None,
-        "can_lose": 1, "damaged": {"count": 0, "files": []},
+        "can_lose": 1, "snapshots_bytes": 48 * 10**9, "damaged": {"count": 0, "files": []},
         "last_check": {"end": now - 9 * day, "duration_s": 8040, "errors": 0, "repaired_bytes": 0}}
 found, events = [], [{"time": now - ago, "kind": kind, "text": text} for ago, kind, text in (
     (9 * day, "info", "Storage check finished, 0 errors."), (3 * day + 9000, "start", "Started."),

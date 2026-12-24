@@ -8,16 +8,19 @@ class Setup {
   final String key;
   final String? address;
 
+  /// Where the NAS answers from outside, through a private network such as Tailscale.
+  final String? away;
+
   /// Fingerprint of the NAS the owner accepted.
   final String? hostKey;
 
   /// Learned from the NAS, for the wake signal.
   final String? mac;
 
-  const Setup({required this.key, this.address, this.hostKey, this.mac});
+  const Setup({required this.key, this.address, this.away, this.hostKey, this.mac});
 
   Setup copyWith({String? address, String? hostKey, String? mac}) => Setup(
-      key: key, address: address ?? this.address, hostKey: hostKey ?? this.hostKey, mac: mac ?? this.mac);
+      key: key, address: address ?? this.address, away: away, hostKey: hostKey ?? this.hostKey, mac: mac ?? this.mac);
 
   bool get complete => address != null && hostKey != null;
 }
@@ -46,13 +49,13 @@ class SecureStore implements SetupStore {
     final text = await _storage.read(key: _entry);
     if (text == null) return null;
     final j = jsonDecode(text) as Map<String, dynamic>;
-    return Setup(key: j['key'], address: j['address'], hostKey: j['host_key'], mac: j['mac']);
+    return Setup(key: j['key'], address: j['address'], away: j['away'], hostKey: j['host_key'], mac: j['mac']);
   }
 
   @override
   Future<void> write(Setup s) => _storage.write(
       key: _entry,
-      value: jsonEncode({'key': s.key, 'address': s.address, 'host_key': s.hostKey, 'mac': s.mac}));
+      value: jsonEncode({'key': s.key, 'address': s.address, 'away': s.away, 'host_key': s.hostKey, 'mac': s.mac}));
 
   @override
   Future<String?> readLast() => _storage.read(key: _last);

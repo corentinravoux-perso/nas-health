@@ -224,6 +224,9 @@ class Pool {
   /// How many more disks can fail now without losing a file.
   final int? canLose;
   final int? damaged;
+
+  /// What only the snapshots still hold: deleted or changed files.
+  final int? snapshots;
   final List<String> damagedFiles;
 
   /// Null when unknown; [neverChecked] when there was none.
@@ -237,6 +240,7 @@ class Pool {
         free = _as<int>(j, 'free_bytes'),
         canLose = _as<int>(j, 'can_lose'),
         damaged = _in<int>(j, 'damaged', 'count'),
+        snapshots = _as<int>(j, 'snapshots_bytes'),
         damagedFiles = _in<List>(j, 'damaged', 'files')?.cast<String>().toList() ?? const [],
         lastCheck = _orNone(j['last_check'], StorageCheck._),
         neverChecked = j['last_check'] == 'none';

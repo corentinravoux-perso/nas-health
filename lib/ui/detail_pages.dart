@@ -345,6 +345,9 @@ List<Widget> _storage(BuildContext context, Status s, Verdict v) {
                     '${check.repaired == 0 ? 'nothing to repair' : 'some data repaired'}. '
                     'All the data read again in ${span(check.duration)}.'),
       _snapshot(s),
+      if (p?.snapshots case final held?)
+        Fact('Held by snapshots', bytes(held),
+            note: 'Files you deleted or changed. Their space comes back by itself, after up to six months.'),
     ]),
   ];
 }

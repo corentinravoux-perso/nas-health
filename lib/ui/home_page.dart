@@ -163,8 +163,9 @@ class _HomePageState extends State<HomePage> {
           'The NAS is probably off, or its firewall does not let this device in.',
           if (nas.setup?.mac == null) 'Waking it up from here becomes possible after a first status.',
         ]),
-      Trouble.silent => const _Say('No answer from here', [
+      Trouble.silent => _Say('No answer from here', [
           'This device is not on the home network, so the NAS may be on or off.',
+          if (nas.setup?.away != null) 'If you reach it through Tailscale, check that it is on here.',
         ]),
       Trouble.notReady || Trouble.lost => const _Say('Not ready', [
           'The NAS seems to be on, but it closed the connection. Try again in a minute.',

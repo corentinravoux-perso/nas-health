@@ -45,6 +45,9 @@ every value is known and fine. When nothing answers, it does not claim that the 
 The key is made on the device and kept in the secure storage of the system (Android Keystore,
 Linux keyring, Windows credential storage). Uninstalling the app on Android deletes it.
 
+The settings also take a second address, for a private network such as Tailscale: away from home, the app
+then shows the state and switches the NAS off, but cannot wake it up.
+
 ## Build
 
 Flutter 3.47.7. On Linux, `libgtk-3-dev` and `libsecret-1-dev` are needed too.

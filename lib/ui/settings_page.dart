@@ -15,21 +15,29 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   late final _address = TextEditingController(text: widget.nas.setup?.address);
+  late final _away = TextEditingController(text: widget.nas.setup?.away);
   late final _key = publicLine(widget.nas.setup!.key);
   late final _hostKey = widget.nas.setup?.hostKey ?? '';
-  String? _error;
+  String? _error, _awayError;
 
   @override
   void dispose() {
     _address.dispose();
+    _away.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
     final address = NasAddress.tryParse(_address.text);
-    if (address == null) return setState(() => _error = addressHelp);
+    final away = NasAddress.tryParse(_away.text);
+    if (address == null || (away == null && _away.text.trim().isNotEmpty)) {
+      return setState(() {
+        _error = address == null ? addressHelp : null;
+        _awayError = away == null && _away.text.trim().isNotEmpty ? addressHelp : null;
+      });
+    }
     try {
-      final done = widget.nas.changeAddress(address);
+      final done = widget.nas.changeAddresses(address, away);
       Navigator.pop(context);
       await done;
     } catch (_) {
@@ -60,6 +68,27 @@ class _SettingsPageState extends State<SettingsPage> {
     final text = Theme.of(context).textTheme;
     Widget heading(String title) =>
         Padding(padding: const EdgeInsets.only(top: Gap.xxl, bottom: Gap.m), child: Text(title, style: text.titleMedium));
+    Widget field(TextEditingController c, String label, String? error) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(label, style: text.bodyMedium),
+            const SizedBox(height: Gap.xs),
+            Semantics(
+              label: label,
+              child: TextField(
+                controller: c,
+                autocorrect: false,
+                keyboardType: TextInputType.url,
+                style: text.bodyLarge!.copyWith(fontFeatures: tabular),
+                decoration: InputDecoration(errorText: error),
+                onChanged: (_) => setState(() => _error = _awayError = null),
+                onSubmitted: (_) => _save(),
+              ),
+            ),
+          ],
+        );
+    final saved = widget.nas.setup;
+    final same = _address.text.trim() == saved?.address && _away.text.trim() == (saved?.away ?? '');
     return Scaffold(
       appBar: AppBar(title: const Text('Settings'), titleSpacing: 4),
       body: SafeArea(
@@ -67,21 +96,16 @@ class _SettingsPageState extends State<SettingsPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
             child: ListView(padding: const EdgeInsets.fromLTRB(20, Gap.l, 20, Gap.xxl), children: [
-              Text('Address of the NAS', style: text.titleMedium),
+              Text('Addresses of the NAS', style: text.titleMedium),
               const SizedBox(height: Gap.m),
-              TextField(
-                controller: _address,
-                autocorrect: false,
-                keyboardType: TextInputType.url,
-                style: text.bodyLarge!.copyWith(fontFeatures: tabular),
-                decoration: InputDecoration(errorText: _error),
-                onChanged: (_) => setState(() => _error = null),
-                onSubmitted: (_) => _save(),
-              ),
+              field(_address, 'At home', _error),
+              const SizedBox(height: Gap.l),
+              field(_away, 'Away from home, if it has one', _awayError),
               const SizedBox(height: Gap.s),
-              FilledButton(
-                  onPressed: _address.text.trim() == widget.nas.setup?.address ? null : _save,
-                  child: const Text('Save the address')),
+              Text('The one Tailscale gives it, for example. From there, the app shows its state and switches it off, but '
+                  'cannot wake it up.', style: text.bodyMedium),
+              const SizedBox(height: Gap.l),
+              FilledButton(onPressed: same ? null : _save, child: const Text('Save')),
               heading('Fingerprint of the NAS'),
               Panel(child: SelectableText(_hostKey, style: mono)),
               heading('Key of this device'),

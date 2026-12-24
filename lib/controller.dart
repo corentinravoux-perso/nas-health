@@ -103,8 +103,9 @@ class NasController extends ChangeNotifier {
   }
 
   /// Keeps the accepted host key: another machine is still refused.
-  Future<void> changeAddress(NasAddress address) async {
-    await _save(setup!.copyWith(address: '$address'));
+  Future<void> changeAddresses(NasAddress address, NasAddress? away) async {
+    final s = setup!;
+    await _save(Setup(key: s.key, address: '$address', away: away?.toString(), hostKey: s.hostKey, mac: s.mac));
     _reset();
     await refresh();
   }
@@ -125,6 +126,7 @@ class NasController extends ChangeNotifier {
     work = Work.none;
     status = trouble = note = fanNote = null;
     fanAsked = null;
+    _via = null;
   }
 
   Future<void> _save(Setup s) async {
@@ -162,12 +164,43 @@ class NasController extends ChangeNotifier {
     _finish(turn);
   }
 
+  /// The address that answered last.
+  NasAddress? _via;
+
+  NasClient get _client => clientFor(_via ?? NasAddress.tryParse(setup!.address!)!);
+
+  /// From the address that answered last, or the likely one, then from the other. While the
+  /// NAS wakes up, only from home: there is no waking from elsewhere.
+  Future<Status> _statusFrom(Setup s, NasAddress home, bool atHome) async {
+    final away = s.away == null || work == Work.waking ? null : NasAddress.tryParse(s.away!);
+    final first = away == null ? home : _via ?? (atHome ? home : away);
+    try {
+      final reply = await clientFor(first).status(s.key, s.hostKey!);
+      _via = first;
+      return reply;
+    } on NasException catch (e) {
+      // On another network, a stranger can hold the address the NAS has at home.
+      if (away == null || !const {Trouble.silent, Trouble.notReady, Trouble.otherHost}.contains(e.trouble)) rethrow;
+      final second = first == home ? away : home;
+      try {
+        final reply = await clientFor(second).status(s.key, s.hostKey!);
+        _via = second;
+        return reply;
+      } on NasException catch (other) {
+        _via = null;
+        // Of two failures, the one of the likely address.
+        throw first == (atHome ? home : away) ? e : other;
+      }
+    }
+  }
+
   /// One status. Returns whether it came.
   Future<bool> _ask(int turn) async {
     final s = setup!;
     final address = NasAddress.tryParse(s.address!)!;
+    final here = await onSameNetwork(address.host).catchError((_) => false);
     try {
-      final reply = await clientFor(address).status(s.key, s.hostKey!);
+      final reply = await _statusFrom(s, address, here);
       if (turn != _turn) return false;
       status = last = reply;
       unawaited(store.writeLast(reply.raw).catchError((_) {}));
@@ -178,11 +211,10 @@ class NasController extends ChangeNotifier {
       }
       return true;
     } on NasException catch (e) {
-      final home = await onSameNetwork(address.host).catchError((_) => false);
       if (turn != _turn) return false;
       status = null;
       trouble = e;
-      atHome = home;
+      atHome = here;
       return false;
     }
   }
@@ -256,7 +288,7 @@ class NasController extends ChangeNotifier {
     final s = setup!;
     String? failed;
     try {
-      final reply = await clientFor(NasAddress.tryParse(s.address!)!).fan(mode, s.key, s.hostKey!);
+      final reply = await _client.fan(mode, s.key, s.hostKey!);
       if (reply.refusal case final reason?) failed = 'The NAS refused. $reason';
     } on NasException catch (e) {
       failed = e.trouble == Trouble.lost ? 'The reply was lost: look at what is chosen now.' : 'The fans were not changed.';
@@ -277,7 +309,7 @@ class NasController extends ChangeNotifier {
     final s = setup!;
     var received = true;
     try {
-      final reply = await clientFor(NasAddress.tryParse(s.address!)!).poweroff(s.key, s.hostKey!);
+      final reply = await _client.poweroff(s.key, s.hostKey!);
       if (reply.refusal case final reason?) {
         await _ask(turn);
         return _finish(turn, result: 'The NAS refused to switch off. $reason');

@@ -48,6 +48,11 @@ class NasAddress {
 
   @override
   String toString() => port == 22 ? host : '$host:$port';
+
+  @override
+  bool operator ==(Object other) => other is NasAddress && '$other' == '$this';
+  @override
+  int get hashCode => '$this'.hashCode;
 }
 
 /// A new ed25519 key for this device, as an OpenSSH private key.

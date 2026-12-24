@@ -99,6 +99,7 @@ void main() {
     'setup-compare': () =>
         SetupPage(nas((c) => c.phase = Phase.setup), initialAddress: '10.0.0.5', initialFingerprint: print),
     'settings': () => SettingsPage(nas((_) {})),
+    'settings-away': () => SettingsPage(nas((c) => c.setup = Setup(key: key, address: '10.0.0.5', away: '10.9.0.5', hostKey: print))),
   };
 
   void render(String name, Widget Function() screen, Size size, {double textScale = 1}) => testWidgets(name, (t) async {
