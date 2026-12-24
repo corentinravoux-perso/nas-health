@@ -29,7 +29,8 @@ uses a magic packet on the home network, without SSH.
 
 The NAS judges its own state, and the app shows it: a problem in red, a warning in amber, what is unknown
 in grey. A tap on a disk of the drawing opens its page: bad sectors, cable errors, self-tests, age, and
-what to do.
+what to do. Other pages show the storage, the copies, the system and a journal. The last reply is kept in
+the secure storage of the device, and shown in grey when the NAS is off.
 
 The app says "All is well" only when the NAS checked itself recently, since its last start, and
 every value is known and fine. When nothing answers, it does not claim that the NAS is off.
