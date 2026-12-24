@@ -30,7 +30,10 @@ class App extends StatefulWidget {
 class _AppState extends State<App> {
   /// Hidden means no refresh: the app never works in the background.
   late final _life = AppLifecycleListener(
-      onShow: () => widget.nas.visible = true, onHide: () => widget.nas.visible = false);
+      onShow: () => widget.nas.visible = true,
+      onHide: () => widget.nas.visible = false,
+      onResume: () => widget.nas.focused = true,
+      onInactive: () => widget.nas.focused = defaultTargetPlatform == TargetPlatform.android);
 
   /// The buttons of the Android widget.
   static const _widget = MethodChannel('io.nashealth.app/widget');

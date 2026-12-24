@@ -210,8 +210,9 @@ class _HomePageState extends State<HomePage> {
   List<Widget> _overview(void Function(Place) go) {
     if (nas.work == Work.waking) return const [];
     if (nas.status case final s?) return [_Lines(s, Verdict.of(s), go)];
-    if (nas.trouble == null) return const [_Skeleton()];
-    if (nas.last case final s? when nas.trouble!.trouble == Trouble.silent) {
+    if (nas.trouble == null && nas.last == null) return const [_Skeleton()];
+    // Silent, or not answered yet.
+    if (nas.last case final s? when (nas.trouble?.trouble ?? Trouble.silent) == Trouble.silent) {
       final v = Verdict.of(s);
       return [
         Padding(

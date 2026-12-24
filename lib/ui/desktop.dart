@@ -161,7 +161,7 @@ extension on _HomePageState {
                   if (live && s != null && nas.trouble == null)
                     Padding(
                       padding: const EdgeInsets.only(top: Gap.s),
-                      child: Text('Read at ${clock(s.time)}, again every minute.', style: text.bodyMedium),
+                      child: Text('Read at ${clock(s.time)}.', style: text.bodyMedium),
                     ),
                 ],
               ),

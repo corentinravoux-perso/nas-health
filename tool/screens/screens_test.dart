@@ -77,6 +77,9 @@ void main() {
       ..status = scene('fine')
       ..fanNote = 'The fans were not changed.')),
     'journal': () => page(Subject.journal, nas((c) => c.status = scene('ageing'))),
+    'asking-last': () => HomePage(nas((c) => c
+      ..work = Work.asking
+      ..last = scene('ageing'))),
     'silent-last': () => HomePage(nas((c) => c
       ..last = scene('ageing')
       ..trouble = const NasException(Trouble.silent)

@@ -16,9 +16,21 @@ enum Work { none, asking, waking, switchingOff }
 class NasController extends ChangeNotifier {
   final SetupStore store;
   final NasClient Function(NasAddress) clientFor;
-  NasController(this.store, {this.clientFor = NasClient.new});
+
+  /// Whether this device is on the network of this address.
+  final Future<bool> Function(String) network;
+  NasController(this.store, {this.clientFor = NasClient.new, this.network = onSameNetwork});
 
   static const refreshEvery = Duration(seconds: 60);
+
+  /// While the window of a computer is not the one in use.
+  static const restingEvery = Duration(minutes: 5);
+
+  /// Older than this, a status is no longer the state of the NAS, only the last one known.
+  static const goodFor = Duration(minutes: 10);
+
+  @visibleForTesting
+  DateTime Function() now = DateTime.now;
   static const wakeLimit = Duration(minutes: 5), offLimit = Duration(minutes: 3);
 
   Phase phase = Phase.loading;
@@ -45,7 +57,10 @@ class NasController extends ChangeNotifier {
 
   Timer? _timer;
   Future<void>? _loading, _refreshing;
-  bool _visible = true, _disposed = false;
+  bool _visible = true, _focused = true, _disposed = false;
+
+  /// By the clock of this device: the last request, the last answer, the last one kept.
+  DateTime? _askedAt, _answeredAt, _keptAt;
 
   /// Changes when a running sequence must stop.
   int _turn = 0;
@@ -114,6 +129,7 @@ class NasController extends ChangeNotifier {
   Future<void> forget() async {
     _reset();
     last = null;
+    _keptAt = null;
     await store.delete();
     setup = null;
     await load();
@@ -141,9 +157,42 @@ class NasController extends ChangeNotifier {
     _visible = v;
     if (!v) {
       _timer?.cancel();
+      _keepLast();
     } else if (phase == Phase.home && work == Work.none) {
+      // Hidden for a while: what is on the screen is only the last known state.
+      if (_since(_answeredAt) > refreshEvery) status = null;
       refresh();
     }
+  }
+
+  /// Whether the window is the one in use. Only for a computer: on Android, a dialog of the
+  /// system takes the focus too.
+  set focused(bool v) {
+    if (v == _focused) return;
+    _focused = v;
+    // After a refused key, only the owner asks again.
+    if (v && _visible && phase == Phase.home && work == Work.none && trouble?.trouble != Trouble.keyRefused &&
+        _since(_askedAt) >= refreshEvery) {
+      refresh();
+    }
+  }
+
+  /// By the clock and not by a timer, which stops while the device sleeps.
+  Duration _since(DateTime? t) => t == null ? const Duration(days: 1) : now().difference(t);
+
+  void _onTimer() {
+    if (_focused || _since(_askedAt) >= restingEvery) {
+      refresh();
+    } else {
+      _timer = Timer(refreshEvery, _onTimer);
+    }
+  }
+
+  /// On the device, for the next start. Not at each status: on Linux, the key is written again with it.
+  void _keepLast() {
+    if (last == null || !(_keptAt?.isBefore(_answeredAt ?? _keptAt!) ?? true)) return;
+    _keptAt = now();
+    unawaited(store.writeLast(last!.raw).catchError((_) {}));
   }
 
   /// A second call joins the one that runs.
@@ -159,6 +208,7 @@ class NasController extends ChangeNotifier {
     final turn = ++_turn;
     _timer?.cancel();
     fanNote = null;
+    if (_since(_answeredAt) > goodFor) status = null;
     _begin(Work.asking);
     await _ask(turn);
     _finish(turn);
@@ -198,12 +248,14 @@ class NasController extends ChangeNotifier {
   Future<bool> _ask(int turn) async {
     final s = setup!;
     final address = NasAddress.tryParse(s.address!)!;
-    final here = await onSameNetwork(address.host).catchError((_) => false);
+    _askedAt = now();
+    final here = await network(address.host).catchError((_) => false);
     try {
       final reply = await _statusFrom(s, address, here);
       if (turn != _turn) return false;
       status = last = reply;
-      unawaited(store.writeLast(reply.raw).catchError((_) {}));
+      _answeredAt = now();
+      if (_since(_keptAt) >= goodFor) _keepLast();
       trouble = null;
       if (reply.mac != null && reply.mac != s.mac) {
         // If the storage is locked just now, the next status will do.
@@ -215,6 +267,7 @@ class NasController extends ChangeNotifier {
       status = null;
       trouble = e;
       atHome = here;
+      _keepLast();
       return false;
     }
   }
@@ -232,7 +285,7 @@ class NasController extends ChangeNotifier {
     note = result ?? (status == null ? note : null);
     // Repeated refusals make OpenSSH block this address, for ssh too.
     if (_visible && trouble?.trouble != Trouble.keyRefused) {
-      _timer = Timer(refreshEvery, refresh);
+      _timer = Timer(refreshEvery, _onTimer);
     }
     _tell();
   }

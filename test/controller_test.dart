@@ -1,3 +1,4 @@
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nas_health/controller.dart';
 import 'package:nas_health/nas_client.dart';
@@ -8,6 +9,15 @@ import 'package:nas_health/store.dart';
 class _Net {
   final answers = <String, Trouble?>{};
   final asked = <String>[];
+}
+
+class _Store extends MemoryStore {
+  int kept = 0;
+  @override
+  Future<void> writeLast(String status) {
+    kept++;
+    return super.writeLast(status);
+  }
 }
 
 class _Client extends NasClient {
@@ -61,5 +71,49 @@ void main() {
     await c.refresh();
     expect(c.trouble!.trouble, Trouble.keyRefused);
     expect(net.asked, [away]);
+  });
+
+  test('an unused window asks less, and an old state is never shown as the current one', () {
+    fakeAsync((time) {
+      final net = _Net()..answers[home] = null, store = _Store();
+      final c = NasController(store, clientFor: (a) => _Client(a, net), network: (_) async => true)
+        ..now = (() => time.getClock(DateTime(2026)).now())
+        ..setup = const Setup(key: 'k', address: home, hostKey: 'h')
+        ..phase = Phase.home;
+      int asked(Duration d) {
+        net.asked.clear();
+        time.elapse(d);
+        return net.asked.length;
+      }
+
+      c.refresh();
+      expect(asked(const Duration(minutes: 9, seconds: 30)), 10);
+      expect(store.kept, 1);
+      c.focused = false;
+      expect(asked(const Duration(minutes: 30)), 6);
+      time.elapse(const Duration(minutes: 2));
+      net.asked.clear();
+      c.focused = true;
+      expect(net.asked, isEmpty);
+      time.flushMicrotasks();
+      expect(net.asked, hasLength(1));
+
+      // Hidden for hours, then back.
+      c.visible = false;
+      expect(asked(const Duration(hours: 3)), 0);
+      c.visible = true;
+      expect((c.status, c.last != null), (null, true));
+      time.flushMicrotasks();
+      expect(c.status, isNotNull);
+
+      // A refused key: nobody asks again by itself.
+      net.answers[home] = Trouble.keyRefused;
+      time.elapse(const Duration(minutes: 1));
+      c.focused = false;
+      expect(asked(const Duration(minutes: 20)), 0);
+      c.focused = true;
+      expect(asked(const Duration(minutes: 20)), 0);
+      c.dispose();
+    });
   });
 }

@@ -79,7 +79,7 @@ class Detail extends StatelessWidget {
           final v = Verdict.of(s);
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (now == null) ...[
-              if (wide)
+              if (wide || nas.trouble == null)
                 Text('What the NAS said ${at(s.time, DateTime.now())}.',
                     style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: Palette.muted))
               else
