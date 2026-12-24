@@ -64,7 +64,10 @@ class Detail extends StatelessWidget {
   final NasController nas;
   final Place place;
   final void Function(Place) onPlace;
-  const Detail(this.nas, this.place, {super.key, required this.onPlace});
+
+  /// On a computer: panels in two columns.
+  final bool wide;
+  const Detail(this.nas, this.place, {super.key, required this.onPlace, this.wide = false});
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -75,7 +78,11 @@ class Detail extends StatelessWidget {
           final v = Verdict.of(s);
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (now == null) ...[
-              Panel(
+              if (wide)
+                Text('What the NAS said ${at(s.time, DateTime.now())}.',
+                    style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: Palette.muted))
+              else
+                Panel(
                   child: Text('The NAS does not answer. This is what it said ${at(s.time, DateTime.now())}.',
                       style: Theme.of(context).textTheme.bodyLarge)),
               const SizedBox(height: Gap.l),
@@ -84,31 +91,60 @@ class Detail extends StatelessWidget {
               now == null,
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 if (place.subject == Subject.disk) ...[
-                  Row(children: [
-                    for (final (i, d) in (s.disks ?? const <Disk>[]).indexed) ...[
-                      if (i > 0) const SizedBox(width: Gap.s),
-                      Expanded(
-                          child: _BayButton(d.bay, v.bay(d.bay), d.bay == place.bay,
-                              () => onPlace((subject: Subject.disk, bay: d.bay)))),
-                    ],
-                  ]),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: wide ? 420 : double.infinity),
+                    child: Row(children: [
+                      for (final (i, d) in (s.disks ?? const <Disk>[]).indexed) ...[
+                        if (i > 0) const SizedBox(width: Gap.s),
+                        Expanded(
+                            child: _BayButton(d.bay, v.bay(d.bay), d.bay == place.bay,
+                                () => onPlace((subject: Subject.disk, bay: d.bay)))),
+                      ],
+                    ]),
+                  ),
                   const SizedBox(height: Gap.xl),
                 ],
-                for (final (i, w) in switch (place.subject) {
+                ..._arranged(switch (place.subject) {
                   Subject.disk => _disk(s, v, place.bay),
                   Subject.storage => _storage(context, s, v),
                   Subject.copies => _copies(s, v),
                   Subject.system => _system(s, v),
                   Subject.journal => _journal(context, s),
-                }.indexed) ...[if (i > 0) const SizedBox(height: Gap.l), w],
+                }),
               ]),
             ),
           ]);
         },
       );
+
+  List<Widget> _arranged(List<Widget> all) {
+    List<Widget> spaced(Iterable<Widget> list) => [
+          for (final (i, w) in list.indexed) ...[if (i > 0) const SizedBox(height: Gap.l), w]
+        ];
+    Widget column(Iterable<Widget> list) =>
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: spaced(list));
+    Widget readable(Widget w) =>
+        Align(alignment: Alignment.topLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: w));
+
+    if (!wide) return spaced(all);
+    if (place.subject == Subject.journal) return [readable(column(all))];
+    final top = all.where((w) => w is Headline || w is Findings), rest = all.where((w) => !top.contains(w)).toList();
+    return spaced([
+      ...top,
+      if (rest.length == 1)
+        readable(rest.single)
+      else
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          for (final side in [0, 1]) ...[
+            if (side == 1) const SizedBox(width: Gap.l),
+            Expanded(child: column([for (final (i, w) in rest.indexed) if (i % 2 == side) w])),
+          ],
+        ]),
+    ]);
+  }
 }
 
-String _word(Level l) => switch (l) {
+String wordOf(Level l) => switch (l) {
       Level.good => 'Healthy',
       Level.warning => 'To look at',
       Level.unknown => 'Not everything is known',
@@ -132,7 +168,7 @@ List<Widget> _disk(Status s, Verdict v, int? bay) {
     Headline(
         d.missing
             ? 'Missing'
-            : _word(level),
+            : wordOf(level),
         [if (level == Level.warning || level == Level.problem) ?_safety(s.pool)],
         level: level,
         trailing: d.temp == null ? null : '${d.temp} °C'),
@@ -332,7 +368,7 @@ List<Widget> _copies(Status s, Verdict v) {
             'The storage survives a broken disk, and snapshots bring back what was deleted by mistake. '
                 'A theft, a fire or a lightning strike takes everything: only a copy elsewhere helps.',
           ])
-        : Headline(level == Level.good ? 'Up to date' : _word(level), const [], level: level),
+        : Headline(level == Level.good ? 'Up to date' : wordOf(level), const [], level: level),
     if (found.isNotEmpty) Findings(found),
     Facts([
       for (final c in copies)
@@ -368,7 +404,7 @@ List<Widget> _system(Status s, Verdict v) {
   final waiting = s.updatesPending, started = s.started;
   final alertFailed = a?.failed != null && (a!.sent == null || a.failed!.isAfter(a.sent!));
   return [
-    Headline(level == Level.good ? 'All in order' : _word(level), const [], level: level),
+    Headline(level == Level.good ? 'All in order' : wordOf(level), const [], level: level),
     if (found.isNotEmpty) Findings(found),
     Facts([
       Fact('On since', started == null ? 'Unknown' : at(started, now).replaceFirst(RegExp('^(at|on) '), ''),

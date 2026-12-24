@@ -57,6 +57,8 @@ ThemeData buildTheme() {
 
   final base = ThemeData(
     brightness: Brightness.dark,
+    // The computer layout sets its own.
+    visualDensity: VisualDensity.standard,
     fontFamily: 'Barlow',
     scaffoldBackgroundColor: Palette.ground,
     colorScheme: const ColorScheme.dark(

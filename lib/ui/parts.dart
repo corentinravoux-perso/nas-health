@@ -145,7 +145,7 @@ class Fact extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final style = text.bodyLarge!.copyWith(fontWeight: FontWeight.w600, fontFeatures: tabular);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: Gap.m),
+      padding: EdgeInsets.symmetric(vertical: Theme.of(context).visualDensity == VisualDensity.compact ? 9 : Gap.m),
       child: MergeSemantics(
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(flex: 2, child: Text(name, style: text.bodyLarge!.copyWith(color: Palette.muted))),

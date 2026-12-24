@@ -115,8 +115,8 @@ void main() {
             ..notifyListeners(); // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
           await t.pump();
         }
-        if (name == 'failed-wide' || name == 'silent-last-wide') {
-          await t.tap(find.text('Disks'));
+        if (name.split('-pc-') case [_, final item] when item[0] == item[0].toUpperCase()) {
+          await t.tap(find.text(item).first);
           await t.pumpAndSettle();
         }
         if (name.startsWith('confirm')) {
@@ -130,9 +130,16 @@ void main() {
       });
 
   screens.forEach((name, screen) => render(name, screen, const Size(412, 900)));
-  for (final name in ['fine', 'failed', 'silent-home', 'setup-compare', 'silent-last', 'warning', 'system-failed']) {
-    render('$name-wide', screens[name]!, const Size(1180, 760));
+  // The computer.
+  const pc = Size(1240, 800);
+  for (final name in ['fine', 'ageing', 'failed', 'silent-home', 'silent-last', 'waking', 'asking', 'old', 'setup-compare', 'confirm']) {
+    render('$name-pc', screens[name]!, pc);
   }
+  for (final (name, item) in [('ageing', 'Disks'), ('damaged', 'Storage'), ('fine', 'Copies'), ('failed', 'System'), ('ageing', 'Journal'), ('silent-last', 'Disks')]) {
+    render('$name-pc-$item', screens[name]!, pc);
+  }
+  render('failed-pc-least', screens['failed']!, const Size(1080, 640));
+  render('failed-pc-large', screens['failed']!, const Size(1920, 1080));
   for (final name in ['fine', 'failed', 'disk-ageing', 'storage-damaged', 'system-failed', 'journal']) {
     render('$name-small', screens[name]!, const Size(360, 740));
     render('$name-large-text', screens[name]!, const Size(360, 740), textScale: 1.3);

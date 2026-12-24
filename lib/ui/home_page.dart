@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../controller.dart';
 import '../nas_client.dart';
@@ -11,6 +12,8 @@ import 'nas_front.dart';
 import 'parts.dart';
 import 'settings_page.dart';
 import 'theme.dart';
+
+part 'desktop.dart';
 
 class HomePage extends StatefulWidget {
   final NasController nas;
@@ -23,11 +26,11 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   NasController get nas => widget.nas;
 
-  /// On a large window, the page shown beside the machine.
+  /// On a computer, the page shown beside the machine; null is the overview.
   Place? _place;
 
   void _open(Place p) => Navigator.push(context, MaterialPageRoute(builder: (_) => DetailPage(nas, p)));
-  void _beside(Place? p) => setState(() => _place = p);
+  void _show(Place? p) => setState(() => _place = p);
 
   void _settings(BuildContext context) =>
       Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsPage(nas)));
@@ -35,33 +38,32 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: nas,
-        builder: (context, _) => Scaffold(
-          appBar: AppBar(title: const Text('NAS health'), actions: [
-            if (nas.work == Work.asking)
-              Semantics(
-                label: 'Asking the NAS',
-                child: const SizedBox.square(
-                    dimension: 48,
-                    child: Padding(
-                        padding: EdgeInsets.all(15),
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))),
-              )
-            else
-              IconButton(
-                  tooltip: 'Refresh',
-                  icon: const Icon(Icons.refresh_rounded),
-                  onPressed: nas.work == Work.none ? nas.refresh : null),
+        builder: (context, _) =>
+            MediaQuery.sizeOf(context).width >= desktopWidth ? Scaffold(body: _desktop(context)) : _touch(context),
+      );
+
+  Widget _touch(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('NAS health'), actions: [
+          if (nas.work == Work.asking)
+            Semantics(
+              label: 'Asking the NAS',
+              child: const SizedBox.square(
+                  dimension: 48,
+                  child: Padding(
+                      padding: EdgeInsets.all(15),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Palette.muted))),
+            )
+          else
             IconButton(
-                tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => _settings(context)),
-            const SizedBox(width: Gap.s),
-          ]),
-          body: SafeArea(
-            child: LayoutBuilder(builder: (context, box) => box.maxWidth >= 1000
-                    ? _twoPanes(context)
-                    : box.maxWidth >= 720
-                        ? _wide(context)
-                        : _narrow(context)),
-          ),
+                tooltip: 'Refresh',
+                icon: const Icon(Icons.refresh_rounded),
+                onPressed: nas.work == Work.none ? nas.refresh : null),
+          IconButton(
+              tooltip: 'Settings', icon: const Icon(Icons.settings_outlined), onPressed: () => _settings(context)),
+          const SizedBox(width: Gap.s),
+        ]),
+        body: SafeArea(
+          child: LayoutBuilder(builder: (context, box) => box.maxWidth >= 720 ? _wide(context) : _narrow(context)),
         ),
       );
 
@@ -121,52 +123,12 @@ class _HomePageState extends State<HomePage> {
         ),
       );
 
-  /// A computer: the machine and its verdict stay on the left, the pages open on the right.
-  Widget _twoPanes(BuildContext context) {
-    final place = nas.status == null && nas.last == null ? null : _place;
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1180),
-        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(28, Gap.s, Gap.xl, Gap.xxl),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                _front(_beside, chosen: place?.bay),
-                const SizedBox(height: Gap.xl),
-                _body(context, go: _beside, lines: false),
-                if (_action(context) case final button?) ...[const SizedBox(height: Gap.xl), button],
-              ]),
-            ),
-          ),
-          Expanded(
-            child: SingleChildScrollView(
-              key: ValueKey(place?.subject),
-              padding: const EdgeInsets.fromLTRB(Gap.xl, Gap.s, 28, Gap.xxl),
-              child: place == null
-                  ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _overview(_beside))
-                  : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      Row(children: [
-                        IconButton(
-                            tooltip: 'Back',
-                            icon: const Icon(Icons.arrow_back_rounded),
-                            onPressed: () => _beside(null)),
-                        const SizedBox(width: Gap.xs),
-                        Text(titleOf(place), style: Theme.of(context).appBarTheme.titleTextStyle),
-                      ]),
-                      const SizedBox(height: Gap.s),
-                      Detail(nas, place, onPlace: _beside),
-                    ]),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
+  int? _worstBay(Status? s, Verdict? v) => s?.disks == null || s!.disks!.isEmpty
+      ? null
+      : s.disks!.reduce((a, b) => v!.bay(b.bay).index > v.bay(a.bay).index ? b : a).bay;
 
   /// One state fades into the next.
-  Widget _body(BuildContext context, {void Function(Place)? go, bool lines = true}) {
+  Widget _body(BuildContext context) {
     final say = _say();
     return AnimatedSwitcher(
       duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200),
@@ -175,9 +137,8 @@ class _HomePageState extends State<HomePage> {
       child: Column(
           key: ValueKey(say.title), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Headline(say.title, say.lines, level: say.level),
-            ..._panels(context, go ?? _open),
-            if (lines)
-              for (final w in _overview(go ?? _open)) ...[const SizedBox(height: Gap.l), w],
+            ..._panels(context, _open),
+            for (final w in _overview(_open)) ...[const SizedBox(height: Gap.l), w],
           ]),
     );
   }
@@ -226,7 +187,7 @@ class _HomePageState extends State<HomePage> {
         if (s.uptime case final u?) 'on for ${span(u)}',
       ].join(', ');
 
-  List<Widget> _panels(BuildContext context, void Function(Place) go) {
+  List<Widget> _panels(BuildContext context, void Function(Place) go, {bool findings = true}) {
     final s = _status;
     final v = s == null || nas.work == Work.switchingOff ? null : Verdict.of(s);
     final reply = nas.trouble?.trouble == Trouble.badReply && nas.work != Work.waking ? nas.trouble!.detail ?? '' : null;
@@ -237,7 +198,7 @@ class _HomePageState extends State<HomePage> {
         if (nas.note case final n?) Panel(
               state: Palette.warning,
               child: SelectableText(n, style: Theme.of(context).textTheme.bodyLarge)),
-        if (v != null && v.findings.isNotEmpty) Findings(v.findings, open: (f) => switch (placeOf(f, s!)) { null => null, final p => () => go(p) }),
+        if (findings && v != null && v.findings.isNotEmpty) Findings(v.findings, open: (f) => switch (placeOf(f, s!)) { null => null, final p => () => go(p) }),
         if (reply != null)
           Panel(child: SelectableText(reply.isEmpty ? '(empty reply)' : reply, style: mono)),
       ],

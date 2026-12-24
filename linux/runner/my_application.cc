@@ -55,7 +55,7 @@ static void my_application_activate(GApplication* application) {
     gtk_window_set_title(window, "NAS health");
   }
 
-  gtk_window_set_default_size(window, 460, 820);
+  gtk_window_set_default_size(window, 1240, 800);
   gtk_window_set_icon_name(window, APPLICATION_ID);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
