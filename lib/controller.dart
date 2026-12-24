@@ -108,6 +108,7 @@ class NasController extends ChangeNotifier {
   /// Deletes the key too, then starts again with a new one.
   Future<void> forget() async {
     _reset();
+    last = null;
     await store.delete();
     setup = null;
     await load();
@@ -118,7 +119,7 @@ class NasController extends ChangeNotifier {
     _timer?.cancel();
     _refreshing = null;
     work = Work.none;
-    status = last = trouble = note = null;
+    status = trouble = note = null;
   }
 
   Future<void> _save(Setup s) async {
