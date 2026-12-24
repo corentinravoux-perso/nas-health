@@ -32,6 +32,9 @@ class _Client extends NasClient {
   }
 
   @override
+  Future<OrderReply> poweroff(String pem, String hostKey) async => OrderReply(null);
+
+  @override
   Future<OrderReply> fan(FanMode mode, String pem, String hostKey) async {
     net.asked.add('fan $address');
     return OrderReply(null);
@@ -71,6 +74,33 @@ void main() {
     await c.refresh();
     expect(c.trouble!.trouble, Trouble.keyRefused);
     expect(net.asked, [away]);
+  });
+
+  test('switched off from elsewhere, where a stranger has the address of home', () {
+    fakeAsync((time) {
+      final net = _Net()..answers.addAll({home: Trouble.notReady, away: null});
+      final c = NasController(MemoryStore(), clientFor: (a) => _Client(a, net), network: (_) async => true)
+        ..setup = const Setup(key: 'k', address: home, away: away, hostKey: 'h')
+        ..phase = Phase.home;
+      c.refresh();
+      time.flushMicrotasks();
+      c.switchOff();
+      time.flushMicrotasks();
+      net.answers[away] = Trouble.silent;
+      time.elapse(const Duration(seconds: 4));
+      expect((c.work, c.note), (Work.none, 'The NAS stopped answering after the order to switch off.'));
+
+      // New addresses during a request: the old ones are forgotten.
+      net.answers.addAll({home: null, away: null});
+      c.refresh();
+      c.changeAddresses(NasAddress.tryParse('203.0.113.1')!, null);
+      time.flushMicrotasks();
+      net.asked.clear();
+      c.setFan(FanMode.cool);
+      time.flushMicrotasks();
+      expect(net.asked, ['fan 203.0.113.1', '203.0.113.1']);
+      c.dispose();
+    });
   });
 
   test('an unused window asks less, and an old state is never shown as the current one', () {

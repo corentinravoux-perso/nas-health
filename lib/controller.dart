@@ -220,13 +220,16 @@ class NasController extends ChangeNotifier {
   NasClient get _client => clientFor(_via ?? NasAddress.tryParse(setup!.address!)!);
 
   /// From the address that answered last, or the likely one, then from the other. While the
-  /// NAS wakes up, only from home: there is no waking from elsewhere.
-  Future<Status> _statusFrom(Setup s, NasAddress home, bool atHome) async {
+  /// NAS wakes up, only from home: there is no waking from elsewhere. While it switches off, only
+  /// from the address that took the order: a stranger at the other one would look like the NAS.
+  Future<Status> _statusFrom(Setup s, NasAddress home, bool atHome, int turn) async {
+    if (work == Work.switchingOff) return _client.status(s.key, s.hostKey!);
     final away = s.away == null || work == Work.waking ? null : NasAddress.tryParse(s.away!);
     final first = away == null ? home : _via ?? (atHome ? home : away);
+    void answers(NasAddress? a) => turn == _turn ? _via = a : null;
     try {
       final reply = await clientFor(first).status(s.key, s.hostKey!);
-      _via = first;
+      answers(first);
       return reply;
     } on NasException catch (e) {
       // On another network, a stranger can hold the address the NAS has at home.
@@ -234,10 +237,10 @@ class NasController extends ChangeNotifier {
       final second = first == home ? away : home;
       try {
         final reply = await clientFor(second).status(s.key, s.hostKey!);
-        _via = second;
+        answers(second);
         return reply;
       } on NasException catch (other) {
-        _via = null;
+        answers(null);
         // Of two failures, the one of the likely address.
         throw first == (atHome ? home : away) ? e : other;
       }
@@ -251,7 +254,7 @@ class NasController extends ChangeNotifier {
     _askedAt = now();
     final here = await network(address.host).catchError((_) => false);
     try {
-      final reply = await _statusFrom(s, address, here);
+      final reply = await _statusFrom(s, address, here, turn);
       if (turn != _turn) return false;
       status = last = reply;
       _answeredAt = now();
