@@ -39,6 +39,10 @@ class NasController extends ChangeNotifier {
   /// Result of the last order, until the next status or order.
   String? note;
 
+  /// The choice on its way to the NAS, and why the last one failed.
+  FanMode? fanAsked;
+  String? fanNote;
+
   Timer? _timer;
   Future<void>? _loading, _refreshing;
   bool _visible = true, _disposed = false;
@@ -119,7 +123,8 @@ class NasController extends ChangeNotifier {
     _timer?.cancel();
     _refreshing = null;
     work = Work.none;
-    status = trouble = note = null;
+    status = trouble = note = fanNote = null;
+    fanAsked = null;
   }
 
   Future<void> _save(Setup s) async {
@@ -151,6 +156,7 @@ class NasController extends ChangeNotifier {
   Future<void> _refresh() async {
     final turn = ++_turn;
     _timer?.cancel();
+    fanNote = null;
     _begin(Work.asking);
     await _ask(turn);
     _finish(turn);
@@ -237,6 +243,30 @@ class NasController extends ChangeNotifier {
       result = 'The wake signal could not be sent.';
     }
     _finish(turn, result: result);
+  }
+
+  Future<void> setFan(FanMode mode) async {
+    if (fanAsked != null || (work != Work.none && work != Work.asking)) return;
+    // A status on its way would still tell the old choice.
+    final turn = ++_turn;
+    _timer?.cancel();
+    fanAsked = mode;
+    fanNote = null;
+    _begin(Work.asking);
+    final s = setup!;
+    String? failed;
+    try {
+      final reply = await clientFor(NasAddress.tryParse(s.address!)!).fan(mode, s.key, s.hostKey!);
+      if (reply.refusal case final reason?) failed = 'The NAS refused. $reason';
+    } on NasException catch (e) {
+      failed = e.trouble == Trouble.lost ? 'The reply was lost: look at what is chosen now.' : 'The fans were not changed.';
+    }
+    if (turn != _turn) return;
+    await _ask(turn);
+    if (turn != _turn) return;
+    fanAsked = null;
+    fanNote = failed;
+    _finish(turn);
   }
 
   Future<void> switchOff() async {

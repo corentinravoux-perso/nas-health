@@ -124,8 +124,8 @@ void main() {
       '{"version":1,"time":1,"findings":[{}]}']) {
       expect(() => Status.parse(text), throwsFormatException, reason: text);
     }
-    expect(PoweroffReply.parse('{"ok": true}').refusal, isNull);
-    expect(PoweroffReply.parse('{"ok": false, "reason": "repair"}').refusal, 'repair');
-    expect(() => PoweroffReply.parse('{}'), throwsFormatException);
+    expect(OrderReply.parse('{"ok": true}').refusal, isNull);
+    expect(OrderReply.parse('{"ok": false, "reason": "repair"}').refusal, 'repair');
+    expect(() => OrderReply.parse('{}'), throwsFormatException);
   });
 }

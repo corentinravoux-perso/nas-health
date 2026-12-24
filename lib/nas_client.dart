@@ -97,9 +97,14 @@ class NasClient {
     return _read(code == 0, text, Status.parse);
   }
 
-  Future<PoweroffReply> poweroff(String pem, String hostKey) async {
+  Future<OrderReply> poweroff(String pem, String hostKey) async {
     final (code, text) = await _run('poweroff', pem, hostKey);
-    return _read(code == 0 || code == 1, text, PoweroffReply.parse);
+    return _read(code == 0 || code == 1, text, OrderReply.parse);
+  }
+
+  Future<OrderReply> fan(FanMode mode, String pem, String hostKey) async {
+    final (code, text) = await _run('fan ${mode.name}', pem, hostKey);
+    return _read(code == 0 || code == 1, text, OrderReply.parse);
   }
 
   T _read<T>(bool codeOk, String text, T Function(String) parse) {

@@ -350,6 +350,9 @@ extension on _HomePageState {
             false => Level.problem,
           },
         ),
+      if (s.fan case final f?)
+        _Pair('Fans', [f.mode?.label.toLowerCase() ?? 'choice unknown', ?f.speeds].join(', '),
+            level: f.controlled == true ? Level.good : f.controlled == null ? Level.unknown : Level.warning),
       if (stopped != null)
         _Pair(
           'Services',

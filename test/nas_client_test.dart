@@ -63,6 +63,14 @@ void main() {
     await expectLater(client.status(key, hostKey), fails(Trouble.notReady));
   });
 
+  test('fans: the choice is kept, or refused with a reason', () async {
+    fake(['start']);
+    expect((await client.fan(FanMode.cool, key, hostKey)).refusal, isNull);
+    expect((await client.status(key, hostKey)).fan!.mode, FanMode.cool);
+    fake(['scene', 'fan-lost']);
+    expect((await client.fan(FanMode.quiet, key, hostKey)).refusal, contains('fans'));
+  });
+
   test('the magic packet arrives', () async {
     final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     await sendWake('02:00:00:00:00:01', '127.0.0.1', port: socket.port);

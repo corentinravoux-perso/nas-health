@@ -32,6 +32,9 @@ class Status {
   final RestoreTest? restoreTest;
   final List<Event>? events;
 
+  /// Null from a NAS that does not control its fans.
+  final Fan? fan;
+
   Status._(Map<String, dynamic> j, this.raw)
       : time = _time(j['time'])!,
         uptime = _as<int>(j, 'uptime_s') == null ? null : Duration(seconds: j['uptime_s']),
@@ -53,7 +56,8 @@ class Status {
         alerts = _orNone(j['alerts'], Alerts._),
         copies = _as<List>(j, 'copies')?.map((e) => Copy._(e)).toList(),
         restoreTest = _orNone(j['restore_test'], RestoreTest._),
-        events = _as<List>(j, 'events')?.map((e) => Event._(e)).toList();
+        events = _as<List>(j, 'events')?.map((e) => Event._(e)).toList(),
+        fan = _orNone(j['fan'], Fan._);
 
   factory Status.parse(String text) => _parse(text, (j) {
         if (j['version'] != 1) throw FormatException('version ${j['version']}');
@@ -114,6 +118,35 @@ class Network {
       : speed = _as<int>(j, 'speed_mbps'),
         expected = _as<int>(j, 'expected_mbps'),
         wakeReady = _as<bool>(j, 'wake_ready');
+}
+
+enum FanMode {
+  quiet('Quiet'),
+  normal('Normal'),
+  cool('Cool');
+
+  final String label;
+  const FanMode(this.label);
+}
+
+/// The fans, driven by the NAS from its temperatures. The mode only says how eagerly.
+class Fan {
+  final FanMode? mode;
+
+  /// False when they are left to the BIOS or stuck: the mode has no effect.
+  final bool? controlled;
+  final List<int>? rpm;
+
+  /// What makes them faster than the slowest speed of the mode, if anything does.
+  final String? reason;
+
+  Fan._(Map<String, dynamic> j)
+      : mode = FanMode.values.asNameMap()[_as<String>(j, 'mode')],
+        controlled = _as<bool>(j, 'controlled'),
+        rpm = _as<List>(j, 'rpm')?.cast<int>().toList(),
+        reason = j['reason'] == 'none' ? null : _as<String>(j, 'reason');
+
+  String? get speeds => rpm == null || rpm!.isEmpty ? null : '${rpm!.join(' and ')} rpm';
 }
 
 class Updates {
@@ -283,14 +316,14 @@ class DiskTest {
         result = j['result'] as String;
 }
 
-/// Reply to `poweroff`: [refusal] is null when the NAS switches off.
-class PoweroffReply {
+/// Reply to an order: [refusal] is null when the NAS accepts it.
+class OrderReply {
   final String? refusal;
-  PoweroffReply(this.refusal);
+  OrderReply(this.refusal);
 
-  factory PoweroffReply.parse(String text) => _parse(text, (j) {
+  factory OrderReply.parse(String text) => _parse(text, (j) {
         if (j['ok'] is! bool) throw const FormatException('no "ok"');
-        return PoweroffReply(
+        return OrderReply(
             j['ok'] ? null : _as<String>(j, 'reason') ?? 'The NAS gave no reason.');
       });
 }

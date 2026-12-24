@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../controller.dart';
 import '../protocol.dart';
+import 'fan_panel.dart';
 import 'parts.dart';
 import 'theme.dart';
 
@@ -108,7 +109,7 @@ class Detail extends StatelessWidget {
                   Subject.disk => _disk(s, v, place.bay),
                   Subject.storage => _storage(context, s, v),
                   Subject.copies => _copies(s, v),
-                  Subject.system => _system(s, v),
+                  Subject.system => _system(s, v, fans: s.fan == null ? null : FanPanel(nas, s.fan!)),
                   Subject.journal => _journal(context, s),
                 }),
               ]),
@@ -396,7 +397,7 @@ Fact _yes(String name, bool? value, {String yes = 'Yes', String no = 'No', Level
     Fact(name, value == null ? 'Unknown' : value ? yes : no,
         level: value == null ? Level.unknown : value ? Level.good : ifNot, note: note);
 
-List<Widget> _system(Status s, Verdict v) {
+List<Widget> _system(Status s, Verdict v, {Widget? fans}) {
   const subjects = ['system', 'network', 'services', 'updates'];
   final found = v.findings.where((f) => subjects.contains(f.subject)).toList();
   final level = worst(found.map((f) => f.level)), now = s.time;
@@ -406,6 +407,7 @@ List<Widget> _system(Status s, Verdict v) {
   return [
     Headline(level == Level.good ? 'All in order' : wordOf(level), const [], level: level),
     if (found.isNotEmpty) Findings(found),
+    ?fans,
     Facts([
       Fact('On since', started == null ? 'Unknown' : at(started, now).replaceFirst(RegExp('^(at|on) '), ''),
           level: started == null ? Level.unknown : Level.good,

@@ -66,6 +66,16 @@ void main() {
     'copies-late': () => page(Subject.copies, nas((c) => c.status = scene('copies'))),
     'system-fine': () => page(Subject.system, nas((c) => c.status = scene('fine'))),
     'system-failed': () => page(Subject.system, nas((c) => c.status = scene('failed'))),
+    'fan-quiet': () => page(Subject.system, nas((c) => c.status = scene('fine'))),
+    'fan-fast': () => page(Subject.system, nas((c) => c.status = scene('fan-fast'))),
+    'fan-lost': () => page(Subject.system, nas((c) => c.status = scene('fan-lost'))),
+    'fan-asked': () => page(Subject.system, nas((c) => c
+      ..status = scene('fine')
+      ..work = Work.asking
+      ..fanAsked = FanMode.cool)),
+    'fan-refused': () => page(Subject.system, nas((c) => c
+      ..status = scene('fine')
+      ..fanNote = 'The fans were not changed.')),
     'journal': () => page(Subject.journal, nas((c) => c.status = scene('ageing'))),
     'silent-last': () => HomePage(nas((c) => c
       ..last = scene('ageing')
@@ -140,7 +150,7 @@ void main() {
   }
   render('failed-pc-least', screens['failed']!, const Size(1080, 640));
   render('failed-pc-large', screens['failed']!, const Size(1920, 1080));
-  for (final name in ['fine', 'failed', 'disk-ageing', 'storage-damaged', 'system-failed', 'journal']) {
+  for (final name in ['fine', 'failed', 'disk-ageing', 'storage-damaged', 'system-failed', 'fan-fast', 'journal']) {
     render('$name-small', screens[name]!, const Size(360, 740));
     render('$name-large-text', screens[name]!, const Size(360, 740), textScale: 1.3);
     render('$name-landscape', screens[name]!, const Size(800, 360));

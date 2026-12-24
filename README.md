@@ -17,12 +17,13 @@ To update, install the new file over the old one. The setup is kept.
 
 ## How it talks to the NAS
 
-Over SSH, with one key per device. The account on the NAS accepts two words and nothing else:
+Over SSH, with one key per device. The account on the NAS accepts these orders and nothing else:
 
-| Word | Reply |
+| Order | Reply |
 |---|---|
 | `status` | one JSON object: what the NAS finds wrong, storage, disks, updates, last events |
 | `poweroff` | `{"ok": true}`, or `{"ok": false, "reason": "…"}` |
+| `fan quiet`, `fan normal`, `fan cool` | the same; only for a NAS that controls its fans |
 
 These limits are set in the SSH server of the NAS, so a stolen device can do no more. Waking up
 uses a magic packet on the home network, without SSH.

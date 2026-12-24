@@ -10,7 +10,7 @@
 #   tool/fake-nas say <scene>       print a status, without a server
 #
 # Scenes: fine ageing missing failed warning unknown unchecked hot repair checking damaged abrupt
-#         copies old (a NAS from before app 1.2) refuses garbage
+#         copies fan-fast fan-lost old (a NAS from before app 1.2) refuses garbage
 #
 # It accepts nobody but the user who runs it, so build the app with
 #   --dart-define=NAS_USER=$USER
@@ -24,7 +24,7 @@ self="$(readlink -f "$0")"
 stop() { [ ! -f "$dir/pid" ] || { kill "$(cat "$dir/pid")" 2>/dev/null || true; rm -f "$dir/pid"; }; }
 
 status() {
-  python3 - "$scene" <<'PY'
+  python3 - "$scene" "$(cat "$dir/fan" 2>/dev/null || echo quiet)" <<'PY'
 import json, sys, time
 
 scene, now, day = sys.argv[1], int(time.time()), 86400
@@ -60,7 +60,9 @@ s = {"version": 1, "time": now, "uptime_s": 7200, "mac": "02:00:00:00:00:01", "f
      "services": [{"name": n, "active": True} for n in (
          "Disk watching", "Storage watching", "Snapshots", "Hourly check", "Monthly storage check", "Automatic updates",
          "Switch-off from the app")],
-     "alerts": {"last_ok": now - 3 * day, "last_failed": "none"}, "copies": [], "restore_test": "none", "events": events}
+     "alerts": {"last_ok": now - 3 * day, "last_failed": "none"}, "copies": [], "restore_test": "none", "events": events,
+     "fan": {"mode": sys.argv[2], "controlled": True, "reason": "none",
+             "rpm": {"quiet": [843, 851], "normal": [1022, 905], "cool": [1666, 1068]}[sys.argv[2]]}}
 
 
 def find(key, level, subject, text, action="", bay=None):
@@ -146,15 +148,26 @@ def copies():
     find("copy-parents", "warning", "copies", "The copy to parents is late.", "Run it, or plug its disk in.")
 
 
+def fan_fast():
+    disks[2]["temp_c"] = 48
+    s["fan"].update(rpm=[1928, 1190], reason="disk 3 is at 48 °C.")
+
+
+def fan_lost():
+    s["fan"].update(controlled=False, rpm=[840, 0])
+    find("live-fan", "problem", "system", "A fan does not turn.",
+         "Switch the NAS off, then look for dust or a cable in the fan at the back.")
+
+
 def old():
     """Before app 1.2."""
-    for k in ("findings", "updates", "system", "network", "services", "alerts", "copies", "restore_test", "events"):
+    for k in ("findings", "updates", "system", "network", "services", "alerts", "copies", "restore_test", "events", "fan"):
         del s[k]
     s.update(pool={k: pool[k] for k in ("name", "state", "used_bytes", "free_bytes", "activity")},
              disks=[{k: d[k] for k in ("bay", "id", "state", "temp_c", "errors")} for d in disks])
 
 
-{**globals(), "fine": lambda: None, "refuses": lambda: None}[scene]()
+{**globals(), "fine": lambda: None, "refuses": lambda: None}[scene.replace("-", "_")]()
 s["problems"] = [f["text"] for f in found]
 print(json.dumps(s, ensure_ascii=False))
 PY
@@ -192,6 +205,9 @@ case "${1:-}" in
         esac
         echo '{"ok": true}'
         setsid bash -c "sleep 3; '$self' stop" </dev/null >/dev/null 2>&1 & ;;
+      'fan quiet' | 'fan normal' | 'fan cool')
+        [ "$scene" != fan-lost ] || { echo '{"ok": false, "reason": "It does not control its fans now."}'; exit 1; }
+        echo "${SSH_ORIGINAL_COMMAND#fan }" > "$dir/fan"; echo '{"ok": true}' ;;
       *) exit 2 ;;
     esac ;;
   *) sed -n '2,19p' "$self"; exit 2 ;;
