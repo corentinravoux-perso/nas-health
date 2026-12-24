@@ -205,17 +205,17 @@ class Greyed extends StatelessWidget {
   const Greyed(this.grey, {super.key, required this.child});
 
   @override
-  Widget build(BuildContext context) => ColorFiltered(
-        colorFilter: grey
-            ? const ColorFilter.matrix([
-                .18, .61, .06, 0, 0, //
-                .18, .61, .06, 0, 0,
-                .18, .61, .06, 0, 0,
-                0, 0, 0, 1, 0,
-              ])
-            : const ColorFilter.mode(Colors.transparent, BlendMode.dst),
-        child: child,
-      );
+  Widget build(BuildContext context) => !grey
+      ? child
+      : ColorFiltered(
+          colorFilter: const ColorFilter.matrix([
+            .18, .61, .06, 0, 0, //
+            .18, .61, .06, 0, 0,
+            .18, .61, .06, 0, 0,
+            0, 0, 0, 1, 0,
+          ]),
+          child: child,
+        );
 }
 
 String speed(int megabits) =>
