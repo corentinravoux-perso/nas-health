@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'controller.dart';
+import 'look/look.dart';
 import 'nas_client.dart';
 import 'store.dart';
 import 'ui/home_page.dart';
+import 'ui/parts.dart';
 import 'ui/setup_page.dart';
-import 'ui/theme.dart';
 
 void main() {
   LicenseRegistry.addLicense(() => Stream.fromIterable(const [
@@ -74,15 +75,19 @@ class _AppState extends State<App> {
         title: 'NAS health',
         navigatorKey: _navigator,
         debugShowCheckedModeBanner: false,
-        theme: buildTheme(),
-        // The bars of Android belong to the dark room too.
-        builder: (context, child) => AnnotatedRegion(
-            value: SystemUiOverlayStyle.light.copyWith(
-                statusBarColor: Colors.transparent, systemNavigationBarColor: Palette.ground),
-            child: child!),
+        theme: appTheme(Look.light),
+        darkTheme: appTheme(Look.dark),
+        builder: (context, child) => AnnotatedRegion(value: lookBars(context.look), child: child!),
         home: Root(widget.nas),
       );
 }
+
+ThemeData appTheme(Look look, {bool? touch}) =>
+    lookTheme(look, touch: touch ?? defaultTargetPlatform == TargetPlatform.android).copyWith(
+      // The default one of Flutter fades the whole page, and closing pages with it kills the Android emulator.
+      pageTransitionsTheme:
+          const PageTransitionsTheme(builders: {TargetPlatform.android: OpenUpwardsPageTransitionsBuilder()}),
+    );
 
 class Root extends StatelessWidget {
   final NasController nas;
@@ -105,29 +110,28 @@ class _Locked extends StatelessWidget {
   const _Locked(this.nas);
 
   @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Key storage is locked', style: text.headlineMedium),
-                const SizedBox(height: Gap.s),
-                Text('This device keeps its key in the secure storage of the system. Unlock it, then try again.',
-                    style: text.bodyLarge!.copyWith(color: Palette.muted)),
-                const SizedBox(height: Gap.l),
-                Panel(child: SelectableText(nas.storageError ?? '', style: mono)),
-                const SizedBox(height: Gap.xl),
-                FilledButton(onPressed: nas.load, child: const Text('Try again')),
-              ]),
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(22),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: LookSpace.l,
+                  children: [
+                    const Headline('Key storage is locked',
+                        'This device keeps its key in the secure storage of the system. Unlock it, then try again.',
+                        light: false),
+                    if (nas.storageError case final e?) Code(e),
+                    FilledButton(onPressed: nas.load, child: const Text('Try again')),
+                  ],
+                ),
+              ),
             ),
           ),
         ),
-      ),
-    );
-  }
+      );
 }

@@ -30,12 +30,12 @@ flutter:
   fonts:
     - family: Barlow
       fonts:
-        - asset: assets/fonts/Barlow-Regular.ttf
-        - asset: assets/fonts/Barlow-Medium.ttf
+        - asset: lib/look/fonts/Barlow-Regular.ttf
+        - asset: lib/look/fonts/Barlow-Medium.ttf
           weight: 500
-        - asset: assets/fonts/Barlow-SemiBold.ttf
+        - asset: lib/look/fonts/Barlow-SemiBold.ttf
           weight: 600
     # For keys and fingerprints: I, l, 1, O and 0 all differ.
-    - family: PlexMono
+    - family: IBM Plex Mono
       fonts:
-        - asset: assets/fonts/IBMPlexMono-Medium.ttf
+        - asset: lib/look/fonts/IBMPlexMono-Medium.ttf

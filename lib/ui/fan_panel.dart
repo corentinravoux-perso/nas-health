@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../controller.dart';
+import '../look/look.dart';
 import '../protocol.dart';
 import 'parts.dart';
-import 'theme.dart';
 
 /// The one setting of the NAS in this app: how eager its fans are.
 class FanPanel extends StatelessWidget {
@@ -13,45 +13,33 @@ class FanPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme, asked = nas.fanAsked, chosen = asked ?? fan.mode;
+    final asked = nas.fanAsked, chosen = asked ?? fan.mode;
     final ready = nas.status != null && fan.controlled == true && (nas.work == Work.none || nas.work == Work.asking);
-    return Panel(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-          Expanded(child: Text('Fans', style: text.titleMedium)),
-          Text(fan.speeds ?? 'Speed unknown', style: text.bodyMedium!.copyWith(fontFeatures: tabular)),
-        ]),
-        const SizedBox(height: Gap.m),
-        Row(children: [
-          for (final m in FanMode.values) ...[
-            if (m != FanMode.values.first) const SizedBox(width: Gap.s),
-            Expanded(
+    return Section(
+      'Fans',
+      note: fan.speeds ?? 'speed unknown',
+      Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: LookSpace.s, children: [
+        // LookTabs cannot be off.
+        ExcludeFocus(
+          excluding: !ready,
+          child: IgnorePointer(
+            ignoring: !ready,
+            child: Opacity(
+              opacity: ready ? 1 : .5,
               child: Semantics(
-                selected: m == chosen,
-                child: OutlinedButton(
-                  onPressed: ready && asked == null ? () => m == fan.mode ? null : nas.setFan(m) : null,
-                  style: ButtonStyle(
-                    padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: Gap.xs)),
-                    foregroundColor: WidgetStatePropertyAll(m == chosen ? Palette.ink : Palette.muted),
-                    backgroundColor: WidgetStatePropertyAll(m == chosen ? Palette.raised : Palette.ground),
-                    side: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.focused)
-                        ? const BorderSide(color: Palette.focus, width: 2)
-                        : BorderSide(color: m == chosen ? Palette.ink : Palette.line, width: m == chosen ? 1.5 : 1)),
-                  ),
-                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(m.label)),
+                enabled: ready,
+                child: LookTabs(
+                  [for (final m in FanMode.values) m.label],
+                  selected: chosen?.index ?? -1,
+                  onChanged: (i) {
+                    if (asked == null && FanMode.values[i] != fan.mode) nas.setFan(FanMode.values[i]);
+                  },
                 ),
               ),
             ),
-          ],
-        ]),
-        const SizedBox(height: Gap.m),
-        if (nas.fanNote case final note?) ...[
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Padding(padding: EdgeInsets.only(top: 2, right: Gap.s), child: LevelIcon(Level.warning, size: 17)),
-            Expanded(child: Text(note, style: text.bodyLarge)),
-          ]),
-          const SizedBox(height: Gap.s),
-        ],
+          ),
+        ),
+        if (nas.fanNote case final note?) Value(note, level: Level.warning),
         Text(
           asked != null
               ? 'Asking the NAS…'
@@ -67,7 +55,7 @@ class FanPanel extends StatelessWidget {
                       if (fan.reason case final r?) 'Faster now: $r',
                       'When something gets hot, the NAS speeds them up whatever you choose.',
                     ].join(' '),
-          style: text.bodyMedium,
+          style: context.words.bodyMedium!.copyWith(color: context.look.muted),
         ),
       ]),
     );

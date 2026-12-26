@@ -1,19 +1,45 @@
 import 'package:flutter/material.dart';
 
 import '../controller.dart';
+import '../look/look.dart';
 import '../nas_client.dart';
+import 'parts.dart';
 import 'setup_page.dart';
-import 'theme.dart';
 
-class SettingsPage extends StatefulWidget {
+class SettingsPage extends StatelessWidget {
   final NasController nas;
   const SettingsPage(this.nas, {super.key});
 
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Settings'), titleSpacing: 0),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, LookSpace.s, 22, LookSpace.xxl),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Settings(nas, onDone: () => Navigator.pop(context)),
+              ),
+            ),
+          ),
+        ),
+      );
 }
 
-class _SettingsPageState extends State<SettingsPage> {
+/// The same on a phone, on its page, and on a computer, beside the menu.
+class Settings extends StatefulWidget {
+  final NasController nas;
+
+  /// Saved or forgotten: back to the state of the NAS.
+  final VoidCallback onDone;
+  const Settings(this.nas, {super.key, required this.onDone});
+
+  @override
+  State<Settings> createState() => _SettingsState();
+}
+
+class _SettingsState extends State<Settings> {
   late final _address = TextEditingController(text: widget.nas.setup?.address);
   late final _away = TextEditingController(text: widget.nas.setup?.away);
   late final _key = publicLine(widget.nas.setup!.key);
@@ -38,7 +64,7 @@ class _SettingsPageState extends State<SettingsPage> {
     }
     try {
       final done = widget.nas.changeAddresses(address, away);
-      Navigator.pop(context);
+      widget.onDone();
       await done;
     } catch (_) {
       if (mounted) setState(() => _error = storageLocked);
@@ -50,37 +76,38 @@ class _SettingsPageState extends State<SettingsPage> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Forget this NAS?'),
-        content: const Text('The key of this device is deleted. To use the app again, you will add a new key on the NAS.'),
+        content: const SizedBox(
+            width: 380,
+            child: Text('The key of this device is deleted. To use the app again, you will add a new key on the NAS.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(
-              style: dangerButton, onPressed: () => Navigator.pop(context, true), child: const Text('Forget')),
+          ElevatedButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text('Forget', style: TextStyle(color: context.look.bad))),
         ],
       ),
     );
     if (yes != true || !mounted) return;
-    Navigator.pop(context);
+    widget.onDone();
     await widget.nas.forget();
   }
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    Widget heading(String title) =>
-        Padding(padding: const EdgeInsets.only(top: Gap.xxl, bottom: Gap.m), child: Text(title, style: text.titleMedium));
+    final words = context.words, muted = words.bodyMedium!.copyWith(color: context.look.muted);
     Widget field(TextEditingController c, String label, String? error) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: LookSpace.xs,
           children: [
-            Text(label, style: text.bodyMedium),
-            const SizedBox(height: Gap.xs),
+            Text(label, style: words.bodySmall),
             Semantics(
               label: label,
               child: TextField(
                 controller: c,
                 autocorrect: false,
                 keyboardType: TextInputType.url,
-                style: text.bodyLarge!.copyWith(fontFeatures: tabular),
-                decoration: InputDecoration(errorText: error),
+                style: words.bodyMedium,
+                decoration: InputDecoration(errorText: error, errorMaxLines: 4),
                 onChanged: (_) => setState(() => _error = _awayError = null),
                 onSubmitted: (_) => _save(),
               ),
@@ -89,38 +116,29 @@ class _SettingsPageState extends State<SettingsPage> {
         );
     final saved = widget.nas.setup;
     final same = _address.text.trim() == saved?.address && _away.text.trim() == (saved?.away ?? '');
-    return Scaffold(
-      appBar: AppBar(title: const Text('Settings'), titleSpacing: 4),
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: ListView(padding: const EdgeInsets.fromLTRB(20, Gap.l, 20, Gap.xxl), children: [
-              Text('Addresses of the NAS', style: text.titleMedium),
-              const SizedBox(height: Gap.m),
-              field(_address, 'At home', _error),
-              const SizedBox(height: Gap.l),
-              field(_away, 'Away from home, if it has one', _awayError),
-              const SizedBox(height: Gap.s),
-              Text('The one Tailscale gives it, for example. From there, the app shows its state and switches it off, but '
-                  'cannot wake it up.', style: text.bodyMedium),
-              const SizedBox(height: Gap.l),
-              FilledButton(onPressed: same ? null : _save, child: const Text('Save')),
-              heading('Fingerprint of the NAS'),
-              Panel(child: SelectableText(_hostKey, style: mono)),
-              heading('Key of this device'),
-              KeyBox(_key),
-              heading('Start again'),
-              Text('Forgetting this NAS deletes the key of this device.', style: text.bodyMedium),
-              const SizedBox(height: Gap.m),
-              OutlinedButton(
-                  style: OutlinedButton.styleFrom(foregroundColor: Palette.bad),
-                  onPressed: _forget,
-                  child: const Text('Forget this NAS')),
-            ]),
-          ),
-        ),
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: LookSize.pageTop, children: [
+      Section(
+        'Addresses of the NAS',
+        Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: LookSpace.m, children: [
+          field(_address, 'At home', _error),
+          field(_away, 'Away from home, if it has one', _awayError),
+          Text(
+              'The one Tailscale gives it, for example. From there, the app shows its state and switches it off, but '
+              'cannot wake it up.',
+              style: muted),
+          FilledButton(onPressed: same ? null : _save, child: const Text('Save')),
+        ]),
       ),
-    );
+      Section('Fingerprint of the NAS', Code(_hostKey)),
+      Section('Key of this device', KeyBox(_key)),
+      Section(
+        'Start again',
+        Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: LookSpace.m, children: [
+          Text('Forgetting this NAS deletes the key of this device.', style: muted),
+          ElevatedButton(
+              onPressed: _forget, child: Text('Forget this NAS', style: TextStyle(color: context.look.bad))),
+        ]),
+      ),
+    ]);
   }
 }

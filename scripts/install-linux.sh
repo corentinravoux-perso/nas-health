@@ -23,7 +23,7 @@ rm -rf "$dest"
 mv "$dest.new" "$dest"
 
 cp "$here/assets/icon/nas-health.png" "$data/icons/hicolor/512x512/apps/io.nashealth.app.png"
-cp "$here/assets/icon/nas-health.svg" "$data/icons/hicolor/scalable/apps/io.nashealth.app.svg"
+cp "$here/lib/look/icon.svg" "$data/icons/hicolor/scalable/apps/io.nashealth.app.svg"
 
 # Named after the application id, which GNOME uses to match the window.
 cat > "$data/applications/io.nashealth.app.desktop" <<DESKTOP

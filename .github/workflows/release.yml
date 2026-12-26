@@ -72,7 +72,7 @@ jobs:
       # The same folders as in the repository, for the install script.
       - run: >
           tar -czf nas-health-linux.tar.gz --transform 's,^,nas-health/,'
-          scripts/install-linux.sh assets/icon build/linux/x64/release/bundle
+          scripts/install-linux.sh assets/icon lib/look/icon.svg build/linux/x64/release/bundle
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux

@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:nas_health/controller.dart';
+import 'package:nas_health/look/look.dart';
+import 'package:nas_health/main.dart';
 import 'package:nas_health/nas_client.dart';
 import 'package:nas_health/protocol.dart';
 import 'package:nas_health/store.dart';
@@ -13,7 +15,7 @@ import 'package:nas_health/ui/detail_pages.dart';
 import 'package:nas_health/ui/home_page.dart';
 import 'package:nas_health/ui/settings_page.dart';
 import 'package:nas_health/ui/setup_page.dart';
-import 'package:nas_health/ui/theme.dart';
+import 'package:nas_health/ui/parts.dart';
 
 final key = newKey('nas-health-laptop');
 const print = 'SHA256:x4+o0+Ft5DAoQ+8S2kjT83OVabzmUVuHBeguAQm9rP4';
@@ -46,8 +48,8 @@ void main() {
       root = root.parent;
     }
     await load('MaterialIcons', ['${root.path}/artifacts/material_fonts/MaterialIcons-Regular.otf']);
-    await load('PlexMono', ['assets/fonts/IBMPlexMono-Medium.ttf']);
-    await load('Barlow', [for (final w in ['Regular', 'Medium', 'SemiBold']) 'assets/fonts/Barlow-$w.ttf']);
+    await load(lookFontCode, ['lib/look/fonts/IBMPlexMono-Medium.ttf']);
+    await load(lookFont, [for (final w in ['Regular', 'Medium', 'SemiBold']) 'lib/look/fonts/Barlow-$w.ttf']);
   });
 
   final screens = <String, Widget Function()>{
@@ -105,18 +107,23 @@ void main() {
     'settings-away': () => SettingsPage(nas((c) => c.setup = Setup(key: key, address: '10.0.0.5', away: '10.9.0.5', hostKey: print))),
   };
 
-  void render(String name, Widget Function() screen, Size size, {double textScale = 1}) => testWidgets(name, (t) async {
+  void render(String name, Widget Function() screen, Size size, {double textScale = 1, Look look = Look.dark}) => testWidgets(name, (t) async {
         t.view.physicalSize = size * 2;
         t.view.devicePixelRatio = 2;
         t.platformDispatcher.textScaleFactorTestValue = textScale;
         addTearDown(t.view.reset);
         addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
         debugDisableShadows = false;
-        await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: buildTheme(), home: const Scaffold()));
+        // A finger on the phone, a mouse on the computer.
+        await t.pumpWidget(MaterialApp(
+            debugShowCheckedModeBanner: false,
+            theme: appTheme(look, touch: size.width < 1000),
+            home: const Scaffold(body: Logo())));
+        await t.runAsync(() => precacheImage(const AssetImage('assets/icon/nas-health.png'), t.element(find.byType(Logo))));
         // Pushed as in the app, for the arrow that goes back.
         final page = screen(), nav = t.state<NavigatorState>(find.byType(Navigator));
         final route = MaterialPageRoute<void>(builder: (_) => page);
-        page is HomePage || page is SetupPage ? nav.pushReplacement(route) : nav.push(route);
+        page is HomePage || page is SetupPage || page is Root ? nav.pushReplacement(route) : nav.push(route);
         await t.pump();
         await t.pump(const Duration(seconds: 1));
         if (name.startsWith('disk-silent')) {
@@ -149,8 +156,14 @@ void main() {
   for (final name in ['fine', 'ageing', 'failed', 'silent-home', 'silent-last', 'waking', 'asking', 'old', 'setup-compare', 'confirm']) {
     render('$name-pc', screens[name]!, pc);
   }
-  for (final (name, item) in [('ageing', 'Disks'), ('damaged', 'Storage'), ('fine', 'Copies'), ('failed', 'System'), ('ageing', 'Journal'), ('silent-last', 'Disks')]) {
+  for (final (name, item) in [('ageing', 'Disks'), ('damaged', 'Storage'), ('fine', 'Copies'), ('failed', 'System'), ('ageing', 'Journal'), ('silent-last', 'Disks'), ('fine', 'Settings')]) {
     render('$name-pc-$item', screens[name]!, pc);
+  }
+  for (final name in ['fine', 'failed', 'silent-last', 'disk-ageing', 'setup-compare', 'settings']) {
+    render('$name-light', screens[name]!, const Size(390, 800), look: Look.light);
+  }
+  for (final name in ['fine', 'failed', 'silent-last', 'waking', 'confirm']) {
+    render('$name-pc-light', screens[name]!, pc, look: Look.light);
   }
   render('failed-pc-least', screens['failed']!, const Size(1080, 640));
   render('failed-pc-large', screens['failed']!, const Size(1920, 1080));

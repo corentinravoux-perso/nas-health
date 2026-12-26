@@ -1,9 +1,9 @@
-<img src="assets/icon/nas-health.svg" width="96" alt="">
+<img src="lib/look/icon.svg" width="96" alt="">
 
 # NAS health
 
 A small app for Android, Linux and Windows that shows the state of my home NAS, wakes it up and
-switches it off. It sends no alert and does nothing in the background.
+switches it off. It sends no alert and does nothing in the background. It is dark or light, as the system is.
 
 ## Install
 
@@ -61,6 +61,9 @@ The APK is signed with the key named in `android/key.properties` (not in the rep
 a debug key without it. An update must be signed with the same key as the installed app.
 
 A tag `v*` builds the three files above on GitHub and publishes them as a release.
+
+The files in `lib/look` (colours, sizes, controls, fonts, logo) are generated, the same for all my apps:
+they are not edited here.
 
 ## Widget
 
