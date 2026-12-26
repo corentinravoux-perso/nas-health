@@ -1,7 +1,7 @@
 name: nas_health
 description: "State of a home NAS, wake it up, switch it off"
 publish_to: 'none'
-version: 1.4.0+5
+version: 1.5.0+6
 
 environment:
   sdk: ^3.13.5

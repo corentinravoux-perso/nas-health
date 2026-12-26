@@ -223,8 +223,10 @@ ThemeData lookTheme(Look look, {bool touch = false}) {
     hoverColor: look.hover,
     canvasColor: look.raised,
     splashFactory: look.isFlat ? NoSplash.splashFactory : null,
-    pageTransitionsTheme:
-        look.isFlat ? PageTransitionsTheme(builders: {for (final p in TargetPlatform.values) p: const _NoTransition()}) : null,
+    // On Android, the default one of Flutter fades the whole page: heavy, and it killed an emulator.
+    pageTransitionsTheme: look.isFlat
+        ? PageTransitionsTheme(builders: {for (final p in TargetPlatform.values) p: const _NoTransition()})
+        : const PageTransitionsTheme(builders: {TargetPlatform.android: OpenUpwardsPageTransitionsBuilder()}),
     colorScheme: (look.isDark ? const ColorScheme.dark() : const ColorScheme.light()).copyWith(
       primary: look.action,
       onPrimary: look.onAction,
@@ -404,6 +406,7 @@ ThemeData lookTheme(Look look, {bool touch = false}) {
       fillColor: look.surface,
       hintStyle: text(LookText.body, LookWeight.normal, look.muted),
       isDense: true,
+      errorMaxLines: 4,
       prefixIconColor: look.muted,
       prefixIconConstraints: BoxConstraints(minWidth: 40, minHeight: height),
       suffixIconConstraints: BoxConstraints(minWidth: 40, minHeight: height),
@@ -465,7 +468,11 @@ class LookApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [SizedBox(width: LookSize.menuWidth, child: side), Expanded(child: page)],
+        // The keyboard goes through the menu, then through the page.
+        children: [
+          SizedBox(width: LookSize.menuWidth, child: FocusTraversalGroup(child: side)),
+          Expanded(child: FocusTraversalGroup(child: page)),
+        ],
       );
 }
 
@@ -571,7 +578,8 @@ class LookNote extends StatelessWidget {
       );
 }
 
-/// The top of a page: its name or the state one came to read, and the buttons.
+/// The top of a page: its name or the state one came to read, and the buttons. On one line: on a phone, write the
+/// title and the note one under the other, on as many lines as they need.
 class LookHead extends StatelessWidget {
   const LookHead(this.title, {super.key, this.start, this.note, this.actions = const []});
 
@@ -586,29 +594,30 @@ class LookHead extends StatelessWidget {
         child: Row(children: [
           if (start != null) ...[start!, const SizedBox(width: LookSpace.m)],
           Expanded(
-            child: Row(crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
-              Flexible(child: Text(title, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.headlineMedium)),
-              if (note != null) ...[
-                const SizedBox(width: 14),
-                Flexible(
-                    child: Text(note!,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: context.look.muted))),
-              ],
-            ]),
+            child: Text.rich(
+              TextSpan(text: title, style: Theme.of(context).textTheme.headlineMedium, children: [
+                if (note != null) ...[
+                  const WidgetSpan(child: SizedBox(width: 14)),
+                  TextSpan(text: note, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: context.look.muted)),
+                ],
+              ]),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           for (final action in actions) Padding(padding: const EdgeInsets.only(left: LookSpace.s), child: action),
         ]),
       );
 }
 
-/// Pages or options side by side.
+/// Pages or options side by side. Without [onChanged], they cannot be used now. [ends] are signs after the words.
 class LookTabs extends StatelessWidget {
-  const LookTabs(this.labels, {super.key, required this.selected, required this.onChanged});
+  const LookTabs(this.labels, {super.key, required this.selected, required this.onChanged, this.ends = const []});
 
   final List<String> labels;
   final int selected;
-  final ValueChanged<int> onChanged;
+  final ValueChanged<int>? onChanged;
+  final List<Widget?> ends;
 
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
@@ -617,11 +626,15 @@ class LookTabs extends StatelessWidget {
             padding: const EdgeInsets.only(right: 2),
             child: _Press(
               on: i == selected,
-              onTap: () => onChanged(i),
+              onTap: onChanged == null ? null : () => onChanged!(i),
+              off: onChanged == null,
               height: context.lookTouch ? 48 : LookSize.controlSmall,
               padding: const EdgeInsets.symmetric(horizontal: 10),
               size: context.lookTouch ? LookText.item : LookText.body,
-              child: Center(widthFactor: 1, child: Text(label)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text(label),
+                if (ends.elementAtOrNull(i) case final end?) ...[const SizedBox(width: LookSpace.s), end],
+              ]),
             ),
           ),
       ]);
@@ -636,7 +649,8 @@ class LookProblem {
   final Widget? action;
 }
 
-/// What is wrong, the worst first, right under the title. No box.
+/// What is wrong, the worst first, right under the title. No box. What to do can be copied: it may be a command.
+/// On a phone, put each one in a LookRow that opens the page, instead of a button.
 class LookTrouble extends StatelessWidget {
   const LookTrouble(this.problems, {super.key});
 
@@ -658,7 +672,7 @@ class LookTrouble extends StatelessWidget {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(p.text, style: words.titleMedium!.copyWith(fontWeight: LookWeight.normal)),
-                Text(p.todo, style: words.bodyMedium!.copyWith(color: look.muted)),
+                LookCopyable(p.todo, style: words.bodyMedium!.copyWith(color: look.muted)),
               ]),
             ),
             if (p.action != null) Padding(padding: const EdgeInsets.only(left: LookSpace.l), child: p.action),
@@ -676,7 +690,8 @@ class LookFacts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Table(
-        columnWidths: const {0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
+        // On a phone, a long name leaves room for the value.
+        columnWidths: const {0: MinColumnWidth(IntrinsicColumnWidth(), FractionColumnWidth(.44)), 1: FlexColumnWidth()},
         children: [
           for (final (name, value) in facts)
             TableRow(children: [
@@ -684,7 +699,7 @@ class LookFacts extends StatelessWidget {
                 padding: const EdgeInsets.only(right: 22, bottom: LookSpace.s),
                 child: Text(name, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: context.look.muted)),
               ),
-              value,
+              Padding(padding: const EdgeInsets.only(bottom: LookSpace.s), child: value),
             ]),
         ],
       );
@@ -751,6 +766,86 @@ class LookTable extends StatelessWidget {
   }
 }
 
+/// Words to select and copy. The keyboard passes over them: nothing would show that it is there.
+class LookCopyable extends StatelessWidget {
+  const LookCopyable(this.text, {super.key, this.style});
+
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => Focus(
+        canRequestFocus: false,
+        descendantsAreTraversable: false,
+        child: SelectableText(text, style: style),
+      );
+}
+
+/// A key, a command or a reply, on its own ground.
+class LookCode extends StatelessWidget {
+  const LookCode(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(LookSpace.m),
+        decoration: BoxDecoration(color: context.look.surface, borderRadius: BorderRadius.circular(LookCorner.control)),
+        child: LookCopyable(text,
+            style: Theme.of(context)
+                .textTheme
+                .bodyMedium!
+                .copyWith(fontFamily: lookFontCode, fontSize: LookText.small, height: 1.5)),
+      );
+}
+
+/// A row that opens something. Its grey and its ring go a little past the words.
+class LookRow extends StatefulWidget {
+  const LookRow({super.key, required this.onTap, required this.child});
+
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  State<LookRow> createState() => _LookRowState();
+}
+
+class _LookRowState extends State<LookRow> {
+  bool over = false, ring = false;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: widget.onTap,
+          onHover: (v) => setState(() => over = v),
+          onHighlightChanged: (v) => setState(() => over = v),
+          onFocusChange: (v) => setState(() => ring = v),
+          hoverColor: Colors.transparent,
+          focusColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
+          child: Stack(clipBehavior: Clip.none, children: [
+            Positioned(
+              left: -10,
+              right: -10,
+              top: 0,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: over ? context.look.hover : null,
+                  borderRadius: BorderRadius.circular(LookCorner.control),
+                  border: ring ? Border.all(color: context.look.select, width: 2) : null,
+                ),
+              ),
+            ),
+            MergeSemantics(child: Semantics(button: true, child: widget.child)),
+          ]),
+        ),
+      );
+}
+
 /// A page with nothing in it yet: what will come here, and how.
 class LookEmpty extends StatelessWidget {
   const LookEmpty(this.title, {super.key, required this.text, this.action});
@@ -779,9 +874,10 @@ class _Press extends StatefulWidget {
     required this.padding,
     required this.size,
     required this.child,
+    this.off = false,
   });
 
-  final bool on;
+  final bool on, off;
   final VoidCallback? onTap;
   final double height, size;
   final EdgeInsets padding;
@@ -818,7 +914,11 @@ class _PressState extends State<_Press> {
             child: DefaultTextStyle(
               style: Theme.of(context).textTheme.bodyMedium!.copyWith(
                     fontSize: widget.size,
-                    color: widget.on ? look.onSelected : look.ink,
+                    color: widget.off
+                        ? look.disabled
+                        : widget.on
+                            ? look.onSelected
+                            : look.ink,
                     fontWeight: widget.on ? LookWeight.strong : LookWeight.normal,
                   ),
               child: widget.child,

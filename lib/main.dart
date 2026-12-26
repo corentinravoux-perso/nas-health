@@ -83,11 +83,7 @@ class _AppState extends State<App> {
 }
 
 ThemeData appTheme(Look look, {bool? touch}) =>
-    lookTheme(look, touch: touch ?? defaultTargetPlatform == TargetPlatform.android).copyWith(
-      // The default one of Flutter fades the whole page, and closing pages with it kills the Android emulator.
-      pageTransitionsTheme:
-          const PageTransitionsTheme(builders: {TargetPlatform.android: OpenUpwardsPageTransitionsBuilder()}),
-    );
+    lookTheme(look, touch: touch ?? defaultTargetPlatform == TargetPlatform.android);
 
 class Root extends StatelessWidget {
   final NasController nas;
