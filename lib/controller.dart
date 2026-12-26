@@ -56,7 +56,7 @@ class NasController extends ChangeNotifier {
   String? fanNote;
 
   Timer? _timer;
-  Future<void>? _loading, _refreshing;
+  Future<void>? _refreshing;
   bool _visible = true, _focused = true, _disposed = false;
 
   /// By the clock of this device: the last request, the last answer, the last one kept.
@@ -81,9 +81,7 @@ class NasController extends ChangeNotifier {
 
   // Setup
 
-  Future<void> load() => _loading = _load();
-
-  Future<void> _load() async {
+  Future<void> load() async {
     phase = Phase.loading;
     _tell();
     try {
@@ -219,12 +217,11 @@ class NasController extends ChangeNotifier {
 
   NasClient get _client => clientFor(_via ?? NasAddress.tryParse(setup!.address!)!);
 
-  /// From the address that answered last, or the likely one, then from the other. While the
-  /// NAS wakes up, only from home: there is no waking from elsewhere. While it switches off, only
-  /// from the address that took the order: a stranger at the other one would look like the NAS.
+  /// From the address that answered last, or the likely one, then from the other. While
+  /// it switches off, only from the address that took the order: a stranger at the other one would look like the NAS.
   Future<Status> _statusFrom(Setup s, NasAddress home, bool atHome, int turn) async {
     if (work == Work.switchingOff) return _client.status(s.key, s.hostKey!);
-    final away = s.away == null || work == Work.waking ? null : NasAddress.tryParse(s.away!);
+    final away = s.away == null ? null : NasAddress.tryParse(s.away!);
     final first = away == null ? home : _via ?? (atHome ? home : away);
     void answers(NasAddress? a) => turn == _turn ? _via = a : null;
     try {
@@ -295,17 +292,6 @@ class NasController extends ChangeNotifier {
 
   // Orders
 
-  /// Before an order of the widget, which knows no state: ask the NAS first.
-  /// Returns whether an order can start now.
-  Future<bool> prepare() async {
-    if (phase == Phase.loading) {
-      await _loading;
-    } else if (phase == Phase.home) {
-      await refresh();
-    }
-    return phase == Phase.home && work == Work.none;
-  }
-
   Future<void> wake() async {
     if (work != Work.none || !canWake) return;
     final turn = ++_turn;
@@ -357,6 +343,8 @@ class NasController extends ChangeNotifier {
     _finish(turn);
   }
 
+  static const stopped = 'The NAS stopped answering after the order to switch off.';
+
   Future<void> switchOff() async {
     if (work != Work.none) return;
     final turn = ++_turn;
@@ -384,7 +372,7 @@ class NasController extends ChangeNotifier {
     }
     _finish(turn,
         result: trouble?.trouble == Trouble.silent
-            ? 'The NAS stopped answering after the order to switch off.'
+            ? stopped
             : received
                 ? 'The NAS accepted the order to switch off, but something still answers.'
                 : 'The reply was lost. The NAS may not have received the order to switch off.');

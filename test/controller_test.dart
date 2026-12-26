@@ -4,6 +4,7 @@ import 'package:nas_health/controller.dart';
 import 'package:nas_health/nas_client.dart';
 import 'package:nas_health/protocol.dart';
 import 'package:nas_health/store.dart';
+import 'package:nas_health/widget.dart';
 
 /// Answers at some addresses only.
 class _Net {
@@ -99,6 +100,23 @@ void main() {
       c.setFan(FanMode.cool);
       time.flushMicrotasks();
       expect(net.asked, ['fan 203.0.113.1', '203.0.113.1']);
+      c.dispose();
+    });
+  });
+
+  test('switched off by the widget, through the second address', () {
+    fakeAsync((time) {
+      final net = _Net()..answers.addAll({home: Trouble.silent, away: null});
+      final c = NasController(MemoryStore()..setup = const Setup(key: 'k', address: home, away: away, hostKey: 'h'),
+          clientFor: (a) => _Client(a, net), network: (_) async => true)
+        ..visible = false;
+      Outcome? end;
+      widgetOrder(c, 'switchOff').then((o) => end = o);
+      time.elapse(const Duration(seconds: 4));
+      expect(end, isNull);
+      net.answers[away] = Trouble.silent;
+      time.elapse(const Duration(seconds: 4));
+      expect(end, (text: 'The NAS is switching off.', ok: true));
       c.dispose();
     });
   });

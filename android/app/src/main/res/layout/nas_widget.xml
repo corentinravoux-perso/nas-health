@@ -31,4 +31,23 @@
         android:background="@drawable/widget_button_dark"
         android:text="@string/widget_switch_off"
         android:textColor="@color/widget_ink" />
+
+    <ProgressBar
+        android:id="@+id/busy"
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="12dp"
+        android:indeterminateTint="@color/widget_ink"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/message"
+        style="@style/WidgetButton"
+        android:gravity="start|center_vertical"
+        android:maxLines="2"
+        android:paddingEnd="6dp"
+        android:paddingStart="0dp"
+        android:textColor="@color/widget_ink"
+        android:visibility="gone" />
 </LinearLayout>

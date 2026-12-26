@@ -4,4 +4,10 @@
     <string name="widget_open">Open NAS health</string>
     <string name="widget_wake">Wake up</string>
     <string name="widget_switch_off">Switch off</string>
+    <string name="widget_keep">Keep it on</string>
+    <string name="widget_confirm">Yes, switch off</string>
+    <string name="widget_waking">Waking the NAS up…</string>
+    <string name="widget_switching_off">Switching the NAS off…</string>
+    <string name="widget_no_end">No answer from the NAS after three minutes.</string>
+    <string name="widget_channel">Order to the NAS</string>
 </resources>

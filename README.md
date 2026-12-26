@@ -67,8 +67,9 @@ they are not edited here.
 
 ## Widget
 
-On Android, a widget with two buttons opens the app and wakes the NAS up, or asks to confirm
-before switching it off. It shows no state.
+On Android, a widget with two buttons wakes the NAS up or switches it off without opening the app.
+Switching off takes a second press. The widget tells how the order goes, then shows its buttons
+again; it does not show the state of the NAS.
 
 ## Try it without a NAS
 

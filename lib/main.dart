@@ -1,14 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'controller.dart';
 import 'look/look.dart';
-import 'nas_client.dart';
 import 'store.dart';
 import 'ui/home_page.dart';
 import 'ui/parts.dart';
 import 'ui/setup_page.dart';
+import 'widget.dart';
 
 void main() {
   LicenseRegistry.addLicense(() => Stream.fromIterable(const [
@@ -19,6 +18,10 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(App(NasController(SecureStore())..load()));
 }
+
+/// Started by the Android widget instead of [main]: one order, no screen.
+@pragma('vm:entry-point')
+void widgetMain() => runWidgetOrder((order) => widgetOrder(NasController(SecureStore())..visible = false, order));
 
 class App extends StatefulWidget {
   final NasController nas;
@@ -36,31 +39,10 @@ class _AppState extends State<App> {
       onResume: () => widget.nas.focused = true,
       onInactive: () => widget.nas.focused = defaultTargetPlatform == TargetPlatform.android);
 
-  /// The buttons of the Android widget.
-  static const _widget = MethodChannel('io.nashealth.app/widget');
-  final _navigator = GlobalKey<NavigatorState>();
-
   @override
   void initState() {
     super.initState();
     _life;
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      _widget.setMethodCallHandler((_) => _takeOrder());
-      _takeOrder();
-    }
-  }
-
-  Future<void> _takeOrder() async {
-    final order = await _widget.invokeMethod<String>('take');
-    if (order == null) return;
-    _navigator.currentState?.popUntil((r) => r.isFirst);
-    final nas = widget.nas;
-    if (!await nas.prepare()) return;
-    if (order == 'wake' && nas.trouble?.trouble == Trouble.silent) await nas.wake();
-    final context = _navigator.currentContext;
-    if (order == 'switchOff' && nas.status != null && context != null && context.mounted) {
-      await confirmOff(context, nas);
-    }
   }
 
   @override
@@ -73,7 +55,6 @@ class _AppState extends State<App> {
   @override
   Widget build(BuildContext context) => MaterialApp(
         title: 'NAS health',
-        navigatorKey: _navigator,
         debugShowCheckedModeBanner: false,
         theme: appTheme(Look.light),
         darkTheme: appTheme(Look.dark),
