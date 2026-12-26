@@ -5,17 +5,17 @@ import '../protocol.dart';
 /// A dark room around a graphite machine. Green, amber and red speak only of
 /// the state of the NAS; [focus] is for the keyboard, the caret and selection.
 abstract final class Palette {
-  static const ground = Color(0xFF0B1012);
-  static const surface = Color(0xFF141B1E);
-  static const raised = Color(0xFF1D2629);
-  static const line = Color(0xFF29343A);
-  static const edge = Color(0xFF52626A);
-  static const ink = Color(0xFFE9EFF0);
-  static const muted = Color(0xFF9FAFB5);
+  static const ground = Color(0xFF0F0F0F);
+  static const surface = Color(0xFF1A1A1A);
+  static const raised = Color(0xFF2A2A2A);
+  static const line = Color(0xFF383838);
+  static const edge = Color(0xFF666666);
+  static const ink = Color(0xFFF0EFEC);
+  static const muted = Color(0xFFA5A49F);
   static const focus = Color(0xFF8CC4D2);
   static const good = Color(0xFF4FD68C);
   static const warning = Color(0xFFF2B84B);
-  static const unknown = Color(0xFFB4C0C5);
+  static const unknown = Color(0xFFC4C3BE);
   static const bad = Color(0xFFFF8175);
 
   static Color of(Level l) => switch (l) {
@@ -26,7 +26,7 @@ abstract final class Palette {
       };
 
   /// A panel that carries a state.
-  static Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: .09), surface);
+  static Color tint(Color c) => Color.alphaBlend(c.withValues(alpha: .035), const Color(0xFF212121));
 }
 
 /// The only spaces between things.
